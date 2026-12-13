@@ -97,6 +97,7 @@ export const eo: Dict = {
   day: {
     prev: "Antaŭa tago", next: "Sekva tago", back: "Reen al hodiaŭ",
     allDay: "Iam ajn dum la tago", timed: "Laŭ horo", week: "Ĉi-semajne", done: "Faritaj",
+    weekEmpty: "Ĉi tie estas taskoj por la semajno, sen preciza tago. Vi povas treni ilin ĉi tien.",
     empty: "Nenio estas planita por ĉi tiu tago.",
   },
   backlog: {

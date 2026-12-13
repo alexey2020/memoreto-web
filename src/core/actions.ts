@@ -1,6 +1,6 @@
 /** Действия с делами. Каждое можно отменить: notice.undo возвращает записи как были. */
 import { ONCE, type Line } from "./day";
-import { backlogTop, reorder } from "./order";
+import { backlogTop, insert, reorder } from "./order";
 import { firstDay } from "./parse";
 import { t } from "./lang";
 import { askPraise } from "./neuro";
@@ -93,13 +93,17 @@ export function snooze(line: Pick<Line, "task" | "slot">, minutes: number) {
 export const unsnooze = (line: Pick<Line, "task" | "slot">) => write(dropSnoozes(line.task.id, line.slot));
 export const clock = (ms: number) => fmtMinutes(localMinutes(ms, TZ));
 
-/** Новое расписание. У разового дела старая отметка снимается: его запланировали заново. */
-export function schedule(task: WithId<Task>, rule: Rule) {
+/** Новое расписание. У разового дела старая отметка снимается: его запланировали заново. spot — куда положили в новом списке. */
+export function schedule(task: WithId<Task>, rule: Rule, spot?: { list: WithId<Task>[]; to: number }) {
   // Карточка могла дописать время уже после удаления дела — не воскрешаем его
   if (!getSnapshot().tasks.some((x) => x.id === task.id)) return Promise.resolve();
   // В бэклог — наверх; из бэклога — на обычное место по времени создания
   const pos = !!rule.backlog === !!task.rule.backlog ? task.pos : rule.backlog ? backlogTop(getSnapshot().tasks)[0] : undefined;
-  const changes: [string, Data][] = [[task.id, { ...plain(task), rule, pos }]];
+  const now = new Map(getSnapshot().tasks.map((x) => [x.id, x]));
+  const places = new Map(spot && insert(spot.list.flatMap((x) => now.get(x.id) ?? []), task.id, spot.to));
+  const changes: [string, Data][] = [[task.id, { ...plain(task), rule, pos: places.get(task.id) ?? pos }]];
+  // Между соседями не было промежутка: они чуть сдвинулись
+  for (const [id, pos] of places) if (id !== task.id) changes.push([id, { ...plain(now.get(id)!), pos }]);
   changes.push(...copies("mark", task.id, ONCE).map((id): [string, Data] => [id, { k: "gone" }]));
   changes.push(...dropSnoozes(task.id));
   return change(changes, `${task.title} — ${whenText(rule, nowParts().day)}`);

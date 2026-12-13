@@ -1,5 +1,6 @@
 import { useGrow } from "./grow";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { clock, snooze, unsnooze, editTask, onDay, removeTask, saveCategory, schedule, toggle, whenText, newId, type nowParts } from "./core/actions";
 import { COLORS } from "./core/colors";
 import type { Line } from "./core/day";
@@ -8,7 +9,7 @@ import { t } from "./core/lang";
 import { dayParts, fmtDay, fmtMinutes, parseDate, weekStart, type Rule } from "./core/schedule";
 import { snoozeKey } from "./core/wake";
 import { dateText } from "./core/words";
-import type { Snapshot } from "./core/store";
+import { getSnapshot, type Snapshot } from "./core/store";
 import type { Task, WithId } from "./core/types";
 import type { Grip } from "./drag";
 
@@ -47,14 +48,14 @@ export function TaskRow({ line, s, now, open, grip, onOpen }: { line: Line; s: S
               <span>{task.star && <Star label={t.card.star} />}{task.title}{extra && <small> · {extra}</small>}</span>
             </button>
             {grip && (
-              <button className="grip" aria-label={t.card.move(task.title)} aria-description={t.card.moveHow} {...grip.handle}>
+              <button className="grip" {...(grip.handle.onKeyDown ? { "aria-label": t.card.move(task.title), "aria-description": t.card.moveHow } : { "aria-hidden": true, tabIndex: -1 })} {...grip.handle}>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h11M2.5 10.5h11" /></svg>
               </button>
             )}
           </>
         )}
       </div>
-      {open && <Card key={task.id} line={line} waiting={waiting} s={s} now={now} />}
+      {open && <Card key={task.id} line={line} waiting={waiting} s={s} now={now} onFold={onOpen} />}
     </li>
   );
 }
@@ -87,7 +88,7 @@ const Chip = ({ on, children, ...rest }: { on?: boolean } & React.ButtonHTMLAttr
 /** Пункт меню «Новая категория»; номера категорий такими не бывают */
 const NEW = "new";
 
-function Card({ line, waiting, s, now }: { line: Line; waiting?: number; s: Snapshot; now: Now }) {
+function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number; s: Snapshot; now: Now; onFold: () => void }) {
   const { task } = line;
   const r = task.rule;
   const once = r.type === "once";
@@ -96,6 +97,17 @@ function Card({ line, waiting, s, now }: { line: Line; waiting?: number; s: Snap
   const [newCat, setNewCat] = useState<string | null>(null);
   const date = once && !r.week && !r.backlog ? parseDate(r.date) : null;
   const move = (rule: Rule) => void schedule(task, rule);
+  /** Перенос одной кнопкой: дело уходит на новое место, карточка закрывается */
+  const send = (to: (r: Rule) => Rule) => {
+    // Закрываясь, карточка сохраняет недописанное время: сначала даём ей это сделать, потом берём свежую запись
+    flushSync(onFold);
+    const fresh = getSnapshot().tasks.find((x) => x.id === task.id);
+    if (fresh) {
+      const rule = to(fresh.rule);
+      const place = (x: Rule) => (x.backlog ? "backlog" : `${x.date}${x.week ? " week" : ""}`);
+      if (place(rule) !== place(fresh.rule)) void schedule(fresh, rule);
+    }
+  };
 
   return (
     <div className="card">
@@ -110,10 +122,10 @@ function Card({ line, waiting, s, now }: { line: Line; waiting?: number; s: Snap
       )}
       {once && (
         <div className="chips even" role="group" aria-label={t.card.when}>
-          <Chip on={date === now.day} onClick={() => move(onDay(r, now.day))}>{t.choice.today}</Chip>
-          <Chip on={date === now.day + 1} onClick={() => move(onDay(r, now.day + 1))}>{t.choice.tomorrow}</Chip>
-          <Chip on={!!r.week} onClick={() => move({ type: "once", date: fmtDay(weekStart(now.day)), week: true })}>{t.choice.week}</Chip>
-          <Chip on={!!r.backlog} onClick={() => move({ type: "once", backlog: true })}>{t.choice.backlog}</Chip>
+          <Chip on={date === now.day} onClick={() => send((x) => onDay(x, now.day))}>{t.choice.today}</Chip>
+          <Chip on={date === now.day + 1} onClick={() => send((x) => onDay(x, now.day + 1))}>{t.choice.tomorrow}</Chip>
+          <Chip on={!!r.week} onClick={() => send(() => ({ type: "once", date: fmtDay(weekStart(now.day)), week: true }))}>{t.choice.week}</Chip>
+          <Chip on={!!r.backlog} onClick={() => send(() => ({ type: "once", backlog: true }))}>{t.choice.backlog}</Chip>
         </div>
       )}
       <When task={task} now={now} move={move} />

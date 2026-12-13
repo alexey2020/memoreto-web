@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AddBar } from "./AddBar";
-import { dayName, moveTask, TZ, type nowParts } from "./core/actions";
+import { dayName, moveTask, onDay, schedule, TZ, type nowParts } from "./core/actions";
 import { buildDay, nextLine, type Line } from "./core/day";
 import { estimateTotal } from "./core/estimate";
 import { t } from "./core/lang";
-import { dayParts, parseDate } from "./core/schedule";
+import { dayParts, fmtDay, parseDate, weekStart } from "./core/schedule";
 import { dateText } from "./core/words";
 import type { Snapshot } from "./core/store";
 import { useDrag } from "./drag";
@@ -22,12 +22,20 @@ function shiftFor(go: Target, s: Snapshot, today: number): number {
   return !has(today) && day !== null && has(day) ? day - today : 0;
 }
 
-/** Дела по времени стоят по часам, готовые — как отмечены; остальные можно двигать */
-function Lines({ lines, sortable, shown, s, now, onOpen }: { lines: Line[]; sortable: boolean; shown?: Line; s: Snapshot; now: ReturnType<typeof nowParts>; onOpen: (x: Target | null) => void }) {
-  const tasks = sortable ? lines.map((l) => l.task) : [];
-  const grip = useDrag(tasks.map((x) => x.id), (id, to) => moveTask(tasks, id, to));
+/** Две колонки: слева день, справа неделя. Перетаскивать дела между ними на узком экране некуда */
+const WIDE = matchMedia("(min-width: 900px)");
+const useWide = () => useSyncExternalStore((fn) => { WIDE.addEventListener("change", fn); return () => WIDE.removeEventListener("change", fn); }, () => WIDE.matches);
+
+/** Дела по времени стоят по часам, готовые — как отмечены; остальные можно двигать. carry — унести в другую колонку */
+function Lines({ lines, sortable, carry, drop, shown, s, now, onOpen }: { lines: Line[]; sortable: boolean; carry?: (task: Line["task"], to: number) => void; drop: boolean; shown?: Line; s: Snapshot; now: ReturnType<typeof nowParts>; onOpen: (x: Target | null) => void }) {
+  const tasks = lines.map((l) => l.task);
+  const grip = useDrag(
+    tasks.map((x) => x.id),
+    sortable ? (id, to) => moveTask(tasks, id, to) : undefined,
+    carry && { can: (i) => tasks[i].rule.type === "once" && !lines[i].done, drop: (i, to) => carry(tasks[i], to) },
+  );
   return (
-    <ul>
+    <ul data-drop={drop || undefined}>
       {lines.map((l, i) => (
         <TaskRow key={`${l.task.id}:${l === shown ? "open" : l.slot}`} line={l} s={s} now={now} open={l === shown} grip={grip(i)} onOpen={() => onOpen(l === shown ? null : { task: l.task.id, slot: l.slot })} />
       ))}
@@ -50,9 +58,22 @@ export function Day({ s, now, go: target, onGone }: { s: Snapshot; now: ReturnTy
   // От смены повтора или времени срабатывание получает другое имя — карточка при этом не закрывается
   const same = open ? sections.flatMap(([, l]) => l).filter((l) => l.task.id === open.task) : [];
   const shown = same.find((l) => l.slot === open?.slot) ?? same[0];
+  // Прошедшая неделя закончилась: переносить на неё нечего
+  const weekly = weekStart(day) >= weekStart(now.day);
+  const wide = useWide() && !s.welcome;
+  const toWeek = (task: Line["task"], to: number) => void schedule(task, { type: "once", date: fmtDay(weekStart(day)), week: true }, { list: v.week.map((l) => l.task), to });
+  const toDay = (task: Line["task"], to: number) => void schedule(task, onDay(task.rule, day), { list: v.allDay.map((l) => l.task), to });
   const near = Math.abs(shift) <= 1;
   const wd = t.date.wd[dayParts(day).wd - 1];
   const go = (n: number) => { setShift(n); setOpen(null); setFresh(null); if (target) onGone(); };
+  const section = ([name, lines]: [string, Line[]]) => lines.length > 0 && (
+    <section key={name}>
+      <h2>{name}</h2>
+      <Lines lines={lines} sortable={lines === v.allDay || lines === v.week} drop={lines === v.allDay || lines === v.week}
+        carry={!wide || !weekly || lines === v.done ? undefined : lines === v.week ? toDay : toWeek}
+        shown={shown} s={s} now={now} onOpen={(x) => { setOpen(x); setFresh(null); }} />
+    </section>
+  );
 
   return (
     <>
@@ -67,13 +88,20 @@ export function Day({ s, now, go: target, onGone }: { s: Snapshot; now: ReturnTy
       <AddBar s={s} now={now} day={day} onFresh={setFresh} />
       {fresh && <Fresh line={nextLine(fresh, s.marks, now.day, now.min)} s={s} now={now} onFold={() => setFresh(null)} />}
       {!s.welcome && s.saveCode && s.sync?.on && <SaveCode />}
-      {s.welcome ? <Welcome s={s} /> : !fresh && sections.every(([, l]) => !l.length) && <p className="empty">{t.day.empty}</p>}
-      {sections.map(([name, lines]) => lines.length > 0 && (
-        <section key={name}>
-          <h2>{name}</h2>
-          <Lines lines={lines} sortable={lines === v.allDay || lines === v.week} shown={shown} s={s} now={now} onOpen={(x) => { setOpen(x); setFresh(null); }} />
-        </section>
-      ))}
+      {s.welcome ? <Welcome s={s} /> : !wide && !fresh && sections.every(([, l]) => !l.length) && <p className="empty">{t.day.empty}</p>}
+      {wide ? (
+        <div className="cols">
+          <div data-zone="day">
+            {!fresh && !v.allDay.length && !v.timed.length && !v.done.length && <p className="empty">{t.day.empty}</p>}
+            {sections.filter(([, l]) => l !== v.week).map(section)}
+          </div>
+          {weekly && (
+            <div data-zone="week">
+              {v.week.length ? section(sections[2]) : <section><h2>{t.day.week}</h2><p className="hint">{t.day.weekEmpty}</p></section>}
+            </div>
+          )}
+        </div>
+      ) : sections.map(section)}
     </>
   );
 }

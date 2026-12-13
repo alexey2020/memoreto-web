@@ -62,3 +62,22 @@ it("с кольца: последнее сказанное выше всех", a
   await ring.takeMail([await said("второе", 2), await said("первое", 1)]);
   expect(names()).toBe("Второе Первое старое");
 });
+
+it("в соседнюю колонку: дело встаёт туда, куда положили, отмена возвращает", async () => {
+  const { store, act, list, names, get } = await device();
+  const week = { type: "once", date: "2026-12-07", week: true } as const;
+  await act.addTasks(["а", "б", "в"].map((title) => ({ title, rule: today })));
+  await act.addTasks([{ title: "н", rule: week }, { title: "п", rule: { ...today, allDay: undefined, times: ["15:00"] } }]);
+  const day = () => list(false).filter((x) => !x.rule.week && x.rule.allDay);
+  const line = () => day().map((x) => x.title).join("");
+  for (const [to, want] of [[0, "набв"], [1, "анбв"], [2, "абнв"], [3, "абвн"]] as const) {
+    await act.schedule(get("н"), act.onDay(get("н").rule, 20800), { list: day(), to });
+    expect(line()).toBe(want);
+    store.getSnapshot().notice!.undo!();
+    await vi.waitFor(() => expect(line()).toBe("абв"));
+  }
+  // В пустой список и с потерей времени
+  await act.schedule(get("п"), week, { list: [], to: 0 });
+  expect(get("п").rule).toEqual(week);
+  expect(names()).toBe("");
+});

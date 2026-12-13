@@ -98,6 +98,7 @@ export const en: Dict = {
   day: {
     prev: "Previous day", next: "Next day", back: "Back to today",
     allDay: "Any time", timed: "Scheduled", week: "This week", done: "Done",
+    weekEmpty: "Tasks for the week, without an exact day. You can drag them here.",
     empty: "Nothing planned for this day.",
   },
   backlog: {

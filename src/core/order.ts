@@ -18,7 +18,11 @@ export function backlogTop(tasks: Task[], n = 1): number[] {
 export function reorder(list: Placed[], id: string, to: number): [string, number][] {
   const from = list.findIndex((t) => t.id === id);
   if (from < 0 || from === to) return [];
-  const rest = list.filter((t) => t.id !== id);
+  return insert(list.filter((t) => t.id !== id), id, to);
+}
+
+/** То же для дела, которого в списке ещё нет. Пустой ответ — список пуст, место любое. */
+export function insert(rest: Placed[], id: string, to: number): [string, number][] {
   const prev = rest[to - 1];
   const next = rest[to];
   if (!prev) return next ? [[id, place(next) - 1000]] : [];

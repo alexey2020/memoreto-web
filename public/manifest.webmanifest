@@ -1,0 +1,8 @@
+{
+  "name": "Memoreto", "short_name": "Memoreto", "lang": "ru", "start_url": "/", "display": "standalone",
+  "background_color": "#faf8f3", "theme_color": "#1f3a2d",
+  "icons": [
+    { "src": "/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

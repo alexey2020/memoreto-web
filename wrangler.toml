@@ -1,0 +1,75 @@
+# Отдельный проект: с ботом (reminder-bot) не связан ни кодом, ни базой. Бот лишь читает отсюда суммы посещений (Stats).
+# Сервер хранит адреса доставки и моменты, когда будить (worker/bell.ts), а при включённой синхронизации — зашифрованные записи (worker/space.ts).
+name = "memoreto-web"
+main = "worker/main.ts"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "my.memoreto.me", custom_domain = true }]
+
+# Журналы запросов не ведём: в них видно, кто и когда пользуется страницей, а в адресе может быть личная ссылка кольца
+[observability]
+enabled = false
+
+[assets]
+directory = "dist"
+binding = "ASSETS"
+# Страница идёт через worker/index.ts: он переводит http на https
+run_worker_first = ["/", "/api/*", "/ring/*"]
+# Нет файла — честная ошибка 404: страница одна, а HTML вместо программы сломал бы кэш
+not_found_handling = "none"
+
+[[durable_objects.bindings]]
+name = "BELL"
+class_name = "Bell"
+
+[[durable_objects.bindings]]
+name = "VISITS"
+class_name = "Visits"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Bell"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Visits"]
+
+[[durable_objects.bindings]]
+name = "SPACE"
+class_name = "Space"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Space"]
+
+[[durable_objects.bindings]]
+name = "LINK"
+class_name = "Link"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["Link"]
+
+# Сколько похвал от Claude уже было за сутки (worker/praise.ts)
+[[durable_objects.bindings]]
+name = "RATION"
+class_name = "Ration"
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["Ration"]
+
+# Защита от перебора и замусоривания, по адресу
+[[ratelimits]]
+name = "SYNC_RATE"
+namespace_id = "1001"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "NEW_RATE"
+namespace_id = "1002"
+simple = { limit = 5, period = 60 }
+
+# Секрет VAPID_KEY: node scripts/new-key.mjs | npx wrangler secret put VAPID_KEY
+# Секрет ANTHROPIC_API_KEY: scripts/claude-key.sh

@@ -1,0 +1,66 @@
+/** Общее для всех языков: вырезание кусков из фразы и даты. */
+import { dayNum, dayParts, parseDate, type Rule } from "../schedule";
+
+export interface Now { day: number; min: number }
+/** Что язык нашёл во фразе; собирает из этого расписание parse.ts */
+export interface Found {
+  backlog?: boolean;
+  rule: Partial<Rule>;
+  date: number | null;
+  /** Понедельник недели, если сказано «на неделе» */
+  week: number | null;
+  times: number[];
+  /** Время для «утром», «вечером» без точного часа */
+  fallback: number | null;
+  /** «Начиная с…»: дело ждёт до отметки */
+  begins: boolean;
+  /** Назван сегодняшний день недели: если время ещё не прошло, это сегодня */
+  todayWd: boolean;
+}
+export const NOTHING: Found = { rule: {}, date: null, week: null, times: [], fallback: null, begins: false, todayWd: false };
+
+/** Границы слова: кириллицу и буквы с крышечками обычный \b не знает */
+export const B = "(?<![\\p{L}\\d])";
+export const E = "(?![\\p{L}\\d])";
+
+export class Cut {
+  constructor(public s: string, private prepare = (src: string) => src) {}
+  look = (src: string): RegExpExecArray | null => new RegExp(`${B}(?:${this.prepare(src)})${E}`, "iu").exec(this.s);
+  /** Найти кусок и вырезать его; на его месте остаётся метка, чтобы потом убрать повисший предлог */
+  take = (src: string): RegExpExecArray | null => {
+    const m = this.look(src);
+    if (m) this.s = `${this.s.slice(0, m.index)}\u0001${this.s.slice(m.index + m[0].length)}`;
+    return m;
+  };
+  /** Вырезали зря — вернуть */
+  back = (text: string) => void (this.s = this.s.replace("\u0001", () => text));
+  /** Убрать метки, повисшие предлоги и знаки по краям */
+  rest(left: string): string {
+    const t = this.s
+      .replace(new RegExp(`(?<![\\p{L}\\d])(?:(?:${left})\\s+)*(?:${left})\\s*(?=\u0001)`, "giu"), "")
+      .replace(/[\s,;:—–-]*\u0001[\s,;:—–-]*/g, " ")
+      .replace(/\s+/g, " ")
+      .replace(/^[\s,.;:—–-]+|[\s,;:—–-]+$/g, "");
+    return t ? t[0].toUpperCase() + t.slice(1) : "";
+  }
+}
+
+/** Следующий день недели; сегодняшний не подходит — с ним разбирается вызывающий */
+export const nextWd = (day: number, wd: number) => day + ((wd - dayParts(day).wd + 7) % 7 || 7);
+export function addMonths(day: number, n: number): number {
+  const p = dayParts(day);
+  const last = new Date(Date.UTC(p.y, p.m - 1 + n + 1, 0)).getUTCDate();
+  return dayNum(p.y, p.m + n, Math.min(p.d, last));
+}
+/** Ближайшее такое число месяца, начиная с сегодня */
+export function nextDate(from: number, d: number): number | null {
+  for (let i = from; i < from + 62; i++) if (dayParts(i).d === d) return i;
+  return null;
+}
+/** Число и месяц; без года — ближайшие */
+export function dated(now: Now, d: number, mo: number, year?: string): number | null {
+  const y = year ? Number(year.length === 2 ? `20${year}` : year) : dayParts(now.day).y;
+  const at = (yy: number) => parseDate(`${yy}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+  const n = at(y);
+  return n !== null && !year && n < now.day ? at(y + 1) : n;
+}

@@ -86,6 +86,13 @@ export const en: Dict = {
     noTitle: "And what should be done?",
     shop: (items) => `To the shopping list: ${items}`,
     shopEmpty: "What should we add to the shopping list?",
+    ask: "✨ Parse", asking: "Parsing…", nag: "persistent",
+    failed: {
+      fail: "Couldn’t parse it: no connection, or the service is busy. Please try again.",
+      limit: "No more parsing for today. The device understands phrases too.",
+      long: "Too long to parse: please split the text.",
+      empty: "Claude found no tasks here.",
+    },
   },
   choice: { today: "Today", tomorrow: "Tomorrow", week: "This week", backlog: "Backlog" },
   day: {
@@ -161,7 +168,7 @@ export const en: Dict = {
   welcome: {
     title: "Memoreto: a to-do list that reminds you",
     privacy: "Your tasks are stored on your device. If you turn on sync, they reach the server encrypted: only you can read them.",
-    neuro: "It is based on Claude. For example, it can praise you for a finished task: to do that, Claude receives the title of that task. If you want maximum privacy, leave it off: your tasks stay encrypted, and no one but you can access them.",
+    neuro: "It is based on Claude. It can praise you for a finished task and work out a complex phrase when you press “Parse”: to do that, Claude receives the title of the task or the phrase. If you want maximum privacy, leave it off: your tasks stay encrypted, and no one but you can access them.",
     later: "Both switches are in the settings: you can change your choice at any time.",
     ok: "Got it",
     settings: "Settings",
@@ -175,14 +182,23 @@ export const en: Dict = {
   },
   neuro: {
     title: "Neuro helper",
-    what: "Neuro praise: when you check off a task, Claude praises you for that very task instead of using a ready-made phrase.",
+    about: "Two features based on Claude, each with its own switch. If you want maximum privacy, leave them off: your tasks stay encrypted, and no one but you can access them.",
+    praise: {
+      title: "Neuro praise", off: "Off", on: "On",
+      what: "When you check off a task, Claude praises you for that very task instead of using a ready-made phrase.",
+      privacy: "Claude receives the title of the task you check off, the language, the time of day and how many times in a row it was done.",
+    },
+    parse: {
+      title: "Neuro parsing", off: "Off", on: "On",
+      what: "Usually the device itself understands your phrase. If it gets it wrong, there is a “✨ Parse” button next to it: Claude will find the tasks, dates, repeats and how long a task takes.",
+      privacy: "Claude receives only the phrase you pressed the button for, the language, the date, the time and the time zone.",
+    },
     off: "Off",
     on: "On",
-    privacy: "To praise you, Claude receives the title of the task you check off, the language, the time of day and how many times in a row it was done. Notes and other tasks stay with you. The Memoreto server stores none of this, and Anthropic, the maker of Claude, does not train models on it under its own rules and usually deletes it within 30 days. Your choice applies to all your linked devices.",
-    choice: "If you want maximum privacy, leave the neuro helper off: your tasks stay encrypted, and no one but you can access them.",
+    privacy: "Other tasks and notes stay with you. The Memoreto server stores none of this, and Anthropic, the maker of Claude, does not train models on it under its own rules and usually deletes it within 30 days. Your choice applies to all your linked devices.",
     silent: "Praise is off now. Choose “Sometimes” or “Always” in the next section.",
     praiseOn: "A kind phrase about the finished task below the input field. Claude writes it; if there is no connection or the daily limit is reached, you will see a ready-made one.",
-    server: "The neuro helper is on: the title of the task Claude praises you for passes through the server and is not stored. To limit costs, the server remembers until the end of the day how many praises came from one internet address. It keeps a fingerprint instead of the address itself. Only the total number of praises per day stays in the statistics.",
+    server: "The neuro helper is on. The title of the task Claude praises you for and the phrases you pressed “Parse” for pass through the server and are not stored. To limit costs, the server remembers until the end of the day how many such requests came from one internet address. It keeps a fingerprint instead of the address itself.",
   },
   backupError: {
     code: "There is a mistake in the code: check that all the characters are there.",

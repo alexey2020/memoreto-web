@@ -70,11 +70,17 @@ export function Settings({ s, fromBot, toNeuro }: { s: Snapshot; fromBot: boolea
 
       <section ref={neuro}>
         <h2>{t.neuro.title}</h2>
-        <p>{t.neuro.what}</p>
-        <Choice label={t.neuro.title} off={t.neuro.off} on={t.neuro.on} value={smart} set={setNeuro} />
+        <p>{t.neuro.about}</p>
+        {(["praise", "parse"] as const).map((f) => (
+          <div key={f}>
+            <h3>{t.neuro[f].title}</h3>
+            <p>{t.neuro[f].what}</p>
+            <Choice label={t.neuro[f].title} off={t.neuro[f].off} on={t.neuro[f].on} value={s.neuro.includes(f)} set={(on) => setNeuro(on, [f])} />
+            {f === "praise" && smart && s.praise === "off" && <p>{t.neuro.silent}</p>}
+            <p className="hint">{t.neuro[f].privacy}</p>
+          </div>
+        ))}
         <p className="hint">{t.neuro.privacy}</p>
-        {!smart && <p className="hint">{t.neuro.choice}</p>}
-        {smart && s.praise === "off" && <p>{t.neuro.silent}</p>}
       </section>
 
       <section>
@@ -146,9 +152,9 @@ export function Settings({ s, fromBot, toNeuro }: { s: Snapshot; fromBot: boolea
         <p className="hint">{s.sync?.on
           ? t.settings.serverSync
           : t.settings.serverAlone}</p>
-        {smart && <p className="hint">{t.neuro.server}</p>}
+        {s.neuro.length > 0 && <p className="hint">{t.neuro.server}</p>}
         {s.stats && <p className="hint">{t.settings.visits}</p>}
-        <p className="hint">{t.settings.phrases}</p>
+        {!s.neuro.includes("parse") && <p className="hint">{t.settings.phrases}</p>}
         <p className="hint"><a href="https://github.com/alexey2020/memoreto-web" target="_blank" rel="noreferrer">{t.settings.code}</a></p>
       </section>
       <p className="hint version">{t.settings.version(t.date.at(dateText(localDay(__BUILT__, TZ)), clock(__BUILT__)))}</p>

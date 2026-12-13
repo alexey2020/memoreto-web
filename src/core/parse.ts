@@ -12,7 +12,8 @@ import { BULLET } from "./shop";
 import { dayParts, fmtDay, fmtMinutes, matchesDay, normalizeRule, parseDate, slotMinutes, type Rule } from "./schedule";
 
 export type { Now };
-export interface Parsed { title: string; rule: Rule | null }
+/** est и nag бывают только после нейроразбора */
+export interface Parsed { title: string; rule: Rule | null; est?: number; nag?: boolean }
 
 function read(text: string, now: Now): [Found, string] {
   // Кириллицу разбираем по-русски при любом языке надписей

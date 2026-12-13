@@ -5,7 +5,7 @@
  */
 export interface Counts { day: number; prevDay: number; week: number; prevWeek: number; month: number; prevMonth: number }
 /** Функции веб-версии: другое слово сервер не запишет (src/core/usage.ts) */
-export const FEATURES = ["backlog", "week", "repeat", "nag", "estimate", "many", "shop", "cats", "praise", "neuro", "bell", "sync", "ring", "import"];
+export const FEATURES = ["backlog", "week", "repeat", "nag", "estimate", "many", "shop", "cats", "praise", "neuro", "parse", "bell", "sync", "ring", "import"];
 export interface FeatureCounts { id: string; week: number; month: number; prevMonth: number }
 interface Storage { get<T>(key: string): Promise<T | undefined>; put(entries: Record<string, unknown>): Promise<void> }
 

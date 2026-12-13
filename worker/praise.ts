@@ -1,5 +1,5 @@
 /**
- * Нейропохвала. Единственное место, где текст дела в открытом виде проходит через сервер, и только если человек сам
+ * Нейропохвала. Здесь и в parse.ts текст дела проходит через сервер в открытом виде, и только если человек сам
  * включил нейрофункции. Текст живёт до конца запроса: не сохраняется и в журналы не попадает, поэтому ошибки
  * записываем только номером ответа.
  */
@@ -83,7 +83,7 @@ export const home = (ip: string) => {
 };
 
 /**
- * Счётчик похвал за сутки (UTC), чтобы никто не потратил все деньги. Вместо адреса — его отпечаток
+ * Счётчик похвал (и отдельно — разборов фраз) за сутки (UTC), чтобы никто не потратил все деньги. Вместо адреса — его отпечаток
  * с солью, которая живёт один день. В полночь всё стирается.
  */
 export class Ration {
@@ -92,6 +92,7 @@ export class Ration {
   async fetch(req: Request): Promise<Response> {
     const { storage } = this.ctx;
     const ip = home(await req.text());
+    const limit = new URL(req.url).searchParams;
     const now = Date.now();
     const today = Math.floor(now / DAY);
     const old = await storage.get<Day>("day");
@@ -99,7 +100,7 @@ export class Ration {
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${d.salt} ${ip}`)));
     const who = [...hash.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
     const n = Object.hasOwn(d.used, who) ? d.used[who] : 0;
-    if (n >= PER_PERSON || d.total >= PER_DAY) return new Response(null, { status: 429 });
+    if (n >= Number(limit.get("person") ?? PER_PERSON) || d.total >= Number(limit.get("day") ?? PER_DAY)) return new Response(null, { status: 429 });
     await storage.put({ day: { ...d, total: d.total + 1, used: { ...d.used, [who]: n + 1 } } });
     if (old?.day !== today) await storage.setAlarm((today + 1) * DAY);
     return new Response(null, { status: 204 });

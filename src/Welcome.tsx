@@ -1,6 +1,6 @@
 import { Choice } from "./Choice";
 import { t } from "./core/lang";
-import { setNeuro } from "./core/neuro";
+import { NEURO, setNeuro } from "./core/neuro";
 import { closeWelcome, type Snapshot } from "./core/store";
 import { setStats } from "./core/usage";
 
@@ -12,7 +12,7 @@ export function Welcome({ s }: { s: Snapshot }) {
       <p>{t.welcome.privacy}</p>
       <h3>{t.neuro.title}</h3>
       <p>{t.welcome.neuro}</p>
-      <Choice label={t.neuro.title} off={t.neuro.off} on={t.neuro.on} value={s.neuro.includes("praise")} set={setNeuro} />
+      <Choice label={t.neuro.title} off={t.neuro.off} on={t.neuro.on} value={NEURO.every((f) => s.neuro.includes(f))} set={(on) => setNeuro(on)} />
       <h3>{t.stats.title}</h3>
       <p>{t.stats.what}</p>
       <Choice label={t.stats.title} off={t.stats.off} on={t.stats.on} value={s.stats} set={setStats} />

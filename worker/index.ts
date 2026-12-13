@@ -1,9 +1,10 @@
 /**
  * Сервер не отдаёт страницу без защиты, хранит зашифрованные записи (space.ts), будит устройства
  * по их просьбе (bell.ts) и считает, сколько их за день (visits.ts).
- * Содержимого дел он не получает. Исключение — нейропохвала (praise.ts), если человек сам её включил.
+ * Содержимого дел он не получает. Исключения — нейропохвала (praise.ts) и нейроразбор (parse.ts), если человек сам их включил.
  */
 import { Bell, type BellEnv } from "./bell";
+import { parse, PARSES, readPhrase } from "./parse";
 import { ask, Ration, readAsk } from "./praise";
 import { acceptRing, Link, sha } from "./ring";
 import { Space, type Objects } from "./space";
@@ -69,26 +70,36 @@ async function sync(req: Request, env: Env, url: URL): Promise<Response> {
   return space.fetch(new Request(url, { method: req.method }));
 }
 
-async function praise(req: Request, env: Env, url: URL): Promise<Response> {
+/** Общее для нейрофункций: свой ли запрос, понятен ли он, есть ли ключ и не кончился ли лимит */
+async function neuro<T>(req: Request, env: Env, url: URL, max: number, read: (x: unknown) => T | null, ration: string, run: (key: string, x: T) => Promise<object | null>): Promise<Response> {
   if (req.headers.get("Origin") !== url.origin) return new Response(null, { status: 403 });
   const body = await req.text();
-  if (body.length > 2000) return new Response(null, { status: 413 });
-  let a;
-  try { a = readAsk(JSON.parse(body)); } catch { a = null; }
-  if (!a) return new Response(null, { status: 400 });
+  if (body.length > max) return new Response(null, { status: 413 });
+  let x;
+  try { x = read(JSON.parse(body)); } catch { x = null; }
+  if (!x) return new Response(null, { status: 400 });
   if (!env.ANTHROPIC_API_KEY) return new Response(null, { status: 503 });
-  const allowed = await env.RATION.get(env.RATION.idFromName("all")).fetch(new Request("https://ration/", { method: "POST", body: req.headers.get("CF-Connecting-IP") ?? "-" }));
+  const [name, query] = ration.split("?");
+  const allowed = await env.RATION.get(env.RATION.idFromName(name)).fetch(new Request(`https://ration/?${query ?? ""}`, { method: "POST", body: req.headers.get("CF-Connecting-IP") ?? "-" }));
   if (!allowed.ok) return new Response(null, { status: 429 });
+  const out = await run(env.ANTHROPIC_API_KEY, x);
+  return out ? Response.json(out, { headers: { "Cache-Control": "no-store" } }) : new Response(null, { status: 502 });
+}
+
+const praise = (req: Request, env: Env, url: URL) => neuro(req, env, url, 2000, readAsk, "all", async (key, a) => {
   // Для статистики — только общее число за день, и то если человек её не выключил; сбой счётчика похвале не мешает
   if (!url.searchParams.has("uncounted")) await visits(env).fetch(new Request("https://visits/praise", { method: "POST" })).catch(() => {});
-  const text = await ask(env.ANTHROPIC_API_KEY, a);
-  return text === null ? new Response(null, { status: 502 }) : Response.json({ text }, { headers: { "Cache-Control": "no-store" } });
-}
+  const text = await ask(key, a);
+  return text === null ? null : { text };
+});
+
+const phrase = (req: Request, env: Env, url: URL) => neuro(req, env, url, 6000, readPhrase, `parse?person=${PARSES.person}&day=${PARSES.day}`, parse);
 
 async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (url.pathname === "/api/bell/key" && req.method === "GET") return Response.json({ key: publicKey(env.VAPID_KEY) });
   if (/^\/api\/sync(\/times|\/live|\/ring)?$/.test(url.pathname)) return sync(req, env, url);
   if (url.pathname === "/api/praise" && req.method === "POST") return praise(req, env, url);
+  if (url.pathname === "/api/parse" && req.method === "POST") return phrase(req, env, url);
   if ((url.pathname === "/api/visit" || url.pathname === "/api/used") && req.method === "POST") {
     if (req.headers.get("Origin") !== url.origin) return new Response(null, { status: 403 });
     if (Number(req.headers.get("Content-Length") ?? 0) > 100) return new Response(null, { status: 413 });

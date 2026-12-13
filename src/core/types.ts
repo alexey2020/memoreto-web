@@ -25,7 +25,7 @@ export interface ShopItem { k: "shop"; title: string; bought: boolean; created: 
 /** Общие настройки всех устройств; запись одна, с номером SETTINGS_ID */
 export interface Shared { k: "set"; morning?: number; praise?: PraiseMode; neuro?: Neuro[]; /** Анонимная статистика; нет значения — включена */ stats?: boolean }
 /** Нейрофункции, на которые человек согласился */
-export type Neuro = "praise";
+export type Neuro = "praise" | "parse";
 export type PraiseMode = "off" | "sometimes" | "always";
 /** Подключённое кольцо: секрет ссылки и ключи ящика; запись одна, с номером RING_ID */
 export interface Ring { k: "ring"; link: string; pub: string; priv: string; notify: boolean }

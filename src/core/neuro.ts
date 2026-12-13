@@ -6,9 +6,9 @@ import { getSnapshot, saveShared } from "./store";
 import type { Neuro, Task, WithId } from "./types";
 
 /** Что есть сейчас. Появится новое — само оно не включится: человек соглашался только на то, что в его списке. */
-export const NEURO: Neuro[] = ["praise"];
+export const NEURO: Neuro[] = ["praise", "parse"];
 export const neuroOn = (f: Neuro) => getSnapshot().neuro.includes(f);
-export const setNeuro = (on: boolean) => saveShared({ neuro: on ? NEURO : [] });
+export const setNeuro = (on: boolean, list = NEURO) => saveShared({ neuro: NEURO.filter((f) => (list.includes(f) ? on : neuroOn(f))) });
 
 const LOOK_BACK = 60;
 /** Сколько раз подряд дело отмечено, считая этот */

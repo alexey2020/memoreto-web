@@ -113,7 +113,7 @@ describe("счётчик функций: устройство", () => {
     expect(names()).toEqual(["backlog"]);
   });
   it("все функции известны серверу", () => {
-    const all: Record<import("../src/core/usage").Feature, 1> = { backlog: 1, week: 1, repeat: 1, nag: 1, estimate: 1, many: 1, shop: 1, cats: 1, praise: 1, neuro: 1, bell: 1, sync: 1, ring: 1, import: 1 };
+    const all: Record<import("../src/core/usage").Feature, 1> = { backlog: 1, week: 1, repeat: 1, nag: 1, estimate: 1, many: 1, shop: 1, cats: 1, praise: 1, neuro: 1, parse: 1, bell: 1, sync: 1, ring: 1, import: 1 };
     expect(Object.keys(all).sort()).toEqual([...FEATURES].sort());
   });
 });

@@ -85,6 +85,13 @@ export const eo: Dict = {
     noTitle: "Kaj kion fari?",
     shop: (items) => `Al la aĉetlisto: ${items}`,
     shopEmpty: "Kion aldoni al la aĉetlisto?",
+    ask: "✨ Analizi", asking: "Analizas…", nag: "insiste",
+    failed: {
+      fail: "Ne eblis analizi: mankas konekto aŭ la servo estas okupata. Provu denove.",
+      limit: "Por hodiaŭ la analizoj finiĝis. Ankaŭ la aparato mem komprenas frazojn.",
+      long: "Tro longa por analizo: dividu la tekston.",
+      empty: "Claude ne trovis taskojn ĉi tie.",
+    },
   },
   choice: { today: "Hodiaŭ", tomorrow: "Morgaŭ", week: "Ĉi-semajne", backlog: "Iam" },
   day: {
@@ -160,7 +167,7 @@ export const eo: Dict = {
   welcome: {
     title: "Memoreto: tasklisto, kiu memorigas",
     privacy: "Viaj taskoj estas konservataj en via aparato. Se vi ŝaltos sinkronigon, ili venos al la servilo ĉifritaj: nur vi povos legi ilin.",
-    neuro: "Ĝi baziĝas sur Claude. Ekzemple, ĝi povas laŭdi vin pro farita tasko: por tio Claude ricevas la nomon de tiu tasko. Se vi volas maksimuman privatecon, lasu ĝin malŝaltita: tiam viaj taskoj restos ĉifritaj, kaj neniu krom vi havos aliron al ili.",
+    neuro: "Ĝi baziĝas sur Claude. Ĝi povas laŭdi vin pro farita tasko kaj analizi malsimplan frazon, kiam vi premas «Analizi»: por tio Claude ricevas la nomon de la tasko aŭ la frazon. Se vi volas maksimuman privatecon, lasu ĝin malŝaltita: tiam viaj taskoj restos ĉifritaj, kaj neniu krom vi havos aliron al ili.",
     later: "Ambaŭ ŝaltiloj estas en la agordoj: vi povas ŝanĝi vian elekton iam ajn.",
     ok: "Komprenite",
     settings: "Agordoj",
@@ -174,14 +181,23 @@ export const eo: Dict = {
   },
   neuro: {
     title: "Neŭrohelpanto",
-    what: "Neŭrolaŭdo: kiam vi markas taskon, Claude laŭdas vin ĝuste pro ĝi, ne per preta frazo.",
+    about: "Du funkcioj bazitaj sur Claude, ĉiu kun sia ŝaltilo. Se vi volas maksimuman privatecon, lasu ilin malŝaltitaj: tiam viaj taskoj restos ĉifritaj, kaj neniu krom vi havos aliron al ili.",
+    praise: {
+      title: "Neŭrolaŭdo", off: "Malŝaltita", on: "Ŝaltita",
+      what: "Kiam vi markas taskon, Claude laŭdas vin ĝuste pro ĝi, ne per preta frazo.",
+      privacy: "Claude ricevas la nomon de la markita tasko, la lingvon, la parton de la tago kaj kiom da fojoj sinsekve ĝi estis farita.",
+    },
+    parse: {
+      title: "Neŭroanalizo", off: "Malŝaltita", on: "Ŝaltita",
+      what: "Kutime la aparato mem komprenas vian frazon. Se ĝi eraras, apude estas la butono «✨ Analizi»: Claude trovos la taskojn, datojn, ripetojn kaj kiom da tempo tasko postulas.",
+      privacy: "Claude ricevas nur la frazon, por kiu vi premis la butonon, la lingvon, la daton, la horon kaj la horzonon.",
+    },
     off: "Malŝaltita",
     on: "Ŝaltita",
-    privacy: "Por laŭdi vin, Claude ricevas la nomon de la markita tasko, la lingvon, la parton de la tago kaj kiom da fojoj sinsekve ĝi estis farita. Notoj kaj aliaj taskoj restas ĉe vi. La servilo de Memoreto konservas nenion el tio, kaj Anthropic, la kreinto de Claude, laŭ siaj reguloj ne trejnas modelojn per tio kaj kutime forigas ĝin ene de 30 tagoj. Via elekto validas por ĉiuj viaj ligitaj aparatoj.",
-    choice: "Se vi volas maksimuman privatecon, lasu la neŭrohelpanton malŝaltita: tiam viaj taskoj restos ĉifritaj, kaj neniu krom vi havos aliron al ili.",
+    privacy: "Aliaj taskoj kaj notoj restas ĉe vi. La servilo de Memoreto konservas nenion el tio, kaj Anthropic, la kreinto de Claude, laŭ siaj reguloj ne trejnas modelojn per tio kaj kutime forigas ĝin ene de 30 tagoj. Via elekto validas por ĉiuj viaj ligitaj aparatoj.",
     silent: "Nun la laŭdo estas malŝaltita. Elektu «Foje» aŭ «Ĉiam» en la sekva sekcio.",
     praiseOn: "Afabla frazo pri la farita tasko sub la enigejo. Skribas ĝin Claude; se mankas konekto aŭ la taga limo estas atingita, aperos preta frazo.",
-    server: "La neŭrohelpanto estas ŝaltita: la nomo de la tasko, pro kiu Claude laŭdas vin, trapasas la servilon kaj ne estas konservata. Por limigi la kostojn, la servilo memoras ĝis la fino de la tago, kiom da laŭdoj venis de unu retadreso. Anstataŭ la adreso mem ĝi konservas spuron. En la statistiko restas nur la tuta nombro de laŭdoj en la tago.",
+    server: "La neŭrohelpanto estas ŝaltita. La nomo de la tasko, pro kiu Claude laŭdas vin, kaj la frazoj, por kiuj vi premis «Analizi», trapasas la servilon kaj ne estas konservataj. Por limigi la kostojn, la servilo memoras ĝis la fino de la tago, kiom da tiaj petoj venis de unu retadreso. Anstataŭ la adreso mem ĝi konservas spuron.",
   },
   backupError: {
     code: "Estas eraro en la kodo: kontrolu, ĉu ĉiuj signoj ĉeestas.",

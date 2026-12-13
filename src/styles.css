@@ -41,6 +41,11 @@ header.plain { flex-direction: column; align-items: flex-start; justify-content:
 /* Фраза подлиннее: две строки в той же высоте */
 .soft { line-height: 1.3; }
 .scroll > b { flex: none; white-space: nowrap; }
+.line > .chips.scroll { flex: 1; min-width: 0; align-items: center; }
+.line > .pair { flex: 1; min-width: 0; line-height: 1.35; }
+.pair > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line > .two { flex: 1; min-width: 0; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.link:disabled { color: var(--hint); cursor: default; }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link { color: var(--accent); font-weight: 600; min-height: 44px; flex: none; }
 
@@ -113,6 +118,8 @@ a.btn { text-decoration: none; }
 .welcome .btn.main { background: var(--accent); color: var(--on-accent); }
 .settings section, .settings .version { border-top: 1px solid color-mix(in srgb, var(--hint) 45%, transparent); margin-top: 28px; padding-top: 22px; }
 .settings .hint a { color: inherit; text-underline-offset: 3px; }
+.settings h3 { font-size: 16px; line-height: 1.3; margin: 20px 0 4px; }
+.settings h3 + p { margin-top: 0; }
 .settings h2 { font-size: 20px; color: var(--text); margin-top: 0; }
 .code { font: 600 16px/1.6 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; margin: 4px 0 0; }
 .restore { margin-top: 12px; }

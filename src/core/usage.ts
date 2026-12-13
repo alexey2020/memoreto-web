@@ -7,7 +7,7 @@ import { getLocal, getSnapshot, saveShared, setLocal, subscribe } from "./store"
 import type { Data, Task } from "./types";
 import { freshVisit, today, visit } from "./visit";
 
-export type Feature = "backlog" | "week" | "repeat" | "nag" | "estimate" | "many" | "shop" | "cats" | "praise" | "neuro" | "bell" | "sync" | "ring" | "import";
+export type Feature = "backlog" | "week" | "repeat" | "nag" | "estimate" | "many" | "shop" | "cats" | "praise" | "neuro" | "parse" | "bell" | "sync" | "ring" | "import";
 
 export const setStats = (on: boolean) => saveShared({ stats: on });
 export const counting = () => { const s = getSnapshot(); return s.status === "ready" && s.stats && !s.welcome; };

@@ -51,7 +51,7 @@ class_name = "Link"
 tag = "v4"
 new_sqlite_classes = ["Link"]
 
-# Сколько похвал от Claude уже было за сутки (worker/praise.ts)
+# Сколько похвал, разборов и отзывов уже было за сутки (worker/praise.ts)
 [[durable_objects.bindings]]
 name = "RATION"
 class_name = "Ration"
@@ -73,3 +73,4 @@ simple = { limit = 5, period = 60 }
 
 # Секрет VAPID_KEY: node scripts/new-key.mjs | npx wrangler secret put VAPID_KEY
 # Секрет ANTHROPIC_API_KEY: scripts/claude-key.sh
+# Секреты FEEDBACK_TOKEN и FEEDBACK_CHAT: scripts/feedback-key.sh

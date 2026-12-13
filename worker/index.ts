@@ -1,9 +1,11 @@
 /**
  * Сервер не отдаёт страницу без защиты, хранит зашифрованные записи (space.ts), будит устройства
  * по их просьбе (bell.ts) и считает, сколько их за день (visits.ts).
- * Содержимого дел он не получает. Исключения — нейропохвала (praise.ts) и нейроразбор (parse.ts), если человек сам их включил.
+ * Содержимого дел он не получает. Исключения — нейропохвала (praise.ts) и нейроразбор (parse.ts), если человек сам их включил, и то, что он
+ * сам написал автору (feedback.ts).
  */
 import { Bell, type BellEnv } from "./bell";
+import { deliver, LETTERS, MAX_BODY, readLetter, type FeedbackEnv } from "./feedback";
 import { parse, PARSES, readPhrase } from "./parse";
 import { ask, Ration, readAsk } from "./praise";
 import { acceptRing, Link, sha } from "./ring";
@@ -11,7 +13,7 @@ import { Space, type Objects } from "./space";
 import { Visits } from "./visits";
 import { publicKey } from "./push";
 
-export interface Env extends BellEnv {
+export interface Env extends BellEnv, FeedbackEnv {
   ASSETS: { fetch(req: Request): Promise<Response> };
   BELL: Objects;
   VISITS: Objects;
@@ -70,6 +72,26 @@ async function sync(req: Request, env: Env, url: URL): Promise<Response> {
   return space.fetch(new Request(url, { method: req.method }));
 }
 
+/** Не кончился ли дневной лимит: «имя?person=…&day=…» */
+async function within(req: Request, env: Env, ration: string): Promise<boolean> {
+  const [name, query] = ration.split("?");
+  return (await env.RATION.get(env.RATION.idFromName(name)).fetch(new Request(`https://ration/?${query ?? ""}`, { method: "POST", body: req.headers.get("CF-Connecting-IP") ?? "-" }))).ok;
+}
+
+/** Сообщение автору */
+async function feedback(req: Request, env: Env, url: URL): Promise<Response> {
+  if (req.headers.get("Origin") !== url.origin) return new Response(null, { status: 403 });
+  const size = Number(req.headers.get("Content-Length"));
+  if (!size || size > MAX_BODY) return new Response(null, { status: 413 });
+  let letter;
+  try { letter = await readLetter(await req.formData()); } catch { letter = null; }
+  if (!letter) return new Response(null, { status: 400 });
+  if (!env.FEEDBACK_TOKEN || !env.FEEDBACK_CHAT) return new Response(null, { status: 503 });
+  if (!(await within(req, env, `feedback?person=${LETTERS.person}&day=${LETTERS.day}`))) return new Response(null, { status: 429 });
+  const done = await deliver(env.FEEDBACK_TOKEN, env.FEEDBACK_CHAT, letter);
+  return done.text ? Response.json({ shots: done.shots }) : new Response(null, { status: 502 });
+}
+
 /** Общее для нейрофункций: свой ли запрос, понятен ли он, есть ли ключ и не кончился ли лимит */
 async function neuro<T>(req: Request, env: Env, url: URL, max: number, read: (x: unknown) => T | null, ration: string, run: (key: string, x: T) => Promise<object | null>): Promise<Response> {
   if (req.headers.get("Origin") !== url.origin) return new Response(null, { status: 403 });
@@ -79,9 +101,7 @@ async function neuro<T>(req: Request, env: Env, url: URL, max: number, read: (x:
   try { x = read(JSON.parse(body)); } catch { x = null; }
   if (!x) return new Response(null, { status: 400 });
   if (!env.ANTHROPIC_API_KEY) return new Response(null, { status: 503 });
-  const [name, query] = ration.split("?");
-  const allowed = await env.RATION.get(env.RATION.idFromName(name)).fetch(new Request(`https://ration/?${query ?? ""}`, { method: "POST", body: req.headers.get("CF-Connecting-IP") ?? "-" }));
-  if (!allowed.ok) return new Response(null, { status: 429 });
+  if (!(await within(req, env, ration))) return new Response(null, { status: 429 });
   const out = await run(env.ANTHROPIC_API_KEY, x);
   return out ? Response.json(out, { headers: { "Cache-Control": "no-store" } }) : new Response(null, { status: 502 });
 }
@@ -99,6 +119,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (url.pathname === "/api/bell/key" && req.method === "GET") return Response.json({ key: publicKey(env.VAPID_KEY) });
   if (/^\/api\/sync(\/times|\/live|\/ring)?$/.test(url.pathname)) return sync(req, env, url);
   if (url.pathname === "/api/praise" && req.method === "POST") return praise(req, env, url);
+  if (url.pathname === "/api/feedback" && req.method === "POST") return feedback(req, env, url);
   if (url.pathname === "/api/parse" && req.method === "POST") return phrase(req, env, url);
   if ((url.pathname === "/api/visit" || url.pathname === "/api/used") && req.method === "POST") {
     if (req.headers.get("Origin") !== url.origin) return new Response(null, { status: 403 });

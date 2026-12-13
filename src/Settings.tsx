@@ -14,6 +14,7 @@ import { CodeBox, SyncSection } from "./Sync";
 import { BackupError, eraseAll, makeBackup, restoreBackup, saveShared, setLang, type Snapshot } from "./core/store";
 import type { Category, WithId } from "./core/types";
 import { BellSection } from "./Bell";
+import { Feedback } from "./Feedback";
 import { NoticeLine } from "./AddBar";
 
 declare const __BUILT__: number;
@@ -54,6 +55,8 @@ export function Settings({ s, fromBot, toNeuro }: { s: Snapshot; fromBot: boolea
     <div className="settings">
       <header className="plain"><h1>{t.settings.title}</h1><span className="hint">{t.settings.trial}</span></header>
       <p className="callout">{s.sync?.on ? t.settings.syncNew : t.settings.onlyHere}</p>
+
+      <Feedback />
 
       {fromBot && <BotImport s={s} />}
 

@@ -2,7 +2,7 @@
  * Что показать в списке дня. Время дел — местное, «на часах»: дело в 9:00 остаётся в 9:00 в любом поясе.
  * Правила те же, что у бота: см. dayPlan и carryDay в reminder-bot.
  */
-import { fmtDay, fmtMinutes, localDay, matchesDay, parseDate, slotMinutes, weekStart } from "./schedule";
+import { fmtDay, fmtMinutes, localDay, localMinutes, matchesDay, parseDate, slotMinutes, weekStart } from "./schedule";
 import type { Mark, Task, WithId } from "./types";
 
 /** Отметка разового дела: срабатывание у него одно */
@@ -24,6 +24,20 @@ const slotKey = (day: number, min: number | null) => (min === null ? fmtDay(day)
 const slotsOf = (t: Task): (number | null)[] => (t.rule.allDay ? [null] : slotMinutes(t.rule));
 
 export const isOpen = (t: WithId<Task>, marks: Marks) => t.rule.type !== "once" || !marks.get(t.id)?.has(ONCE);
+
+/** Ближайшее срабатывание дела, на каком бы дне оно ни стояло: для карточки только что добавленного */
+export function nextLine(task: WithId<Task>, marks: Marks, today: number, now: number): Line {
+  const line = (slot: string, min: number | null): Line => ({ task, slot, min, done: !!marks.get(task.id)?.has(slot) });
+  const r = task.rule;
+  const all = r.week || r.backlog ? [null] : slotsOf(task);
+  if (r.type === "once") return line(ONCE, all[0] ?? null);
+  for (let d = today; d < today + 800; d++) {
+    if (!matchesDay(r, d)) continue;
+    const min = all.find((m) => m === null || d > today || m > now);
+    if (min !== undefined) return line(slotKey(d, min), min);
+  }
+  return line(slotKey(today, all[0] ?? null), all[0] ?? null);
+}
 
 export function buildDay(tasks: WithId<Task>[], marks: Marks, day: number, today: number, tz: string): DayView {
   const v: DayView = { allDay: [], timed: [], week: [], done: [] };
@@ -53,12 +67,14 @@ export function buildDay(tasks: WithId<Task>[], marks: Marks, day: number, today
     }
 
     const born = localDay(task.created, tz);
+    /** Это время прошло ещё до того, как дело добавили */
+    const before = (d: number, min: number | null) => min !== null && d === born && min < localMinutes(task.created, tz);
     if (day >= born && matchesDay(r, day)) {
       for (const min of slotsOf(task)) {
         const slot = slotKey(day, min);
         const mark = own?.get(slot);
         if (mark && r.carry && doneDay(mark) !== day) continue;
-        if (!mark && r.carry && day < today) continue;
+        if (!mark && ((r.carry && day < today) || before(day, min))) continue;
         add({ task, slot, min, done: !!mark });
       }
     }
@@ -70,8 +86,9 @@ export function buildDay(tasks: WithId<Task>[], marks: Marks, day: number, today
     if (day !== today || matchesDay(r, today)) continue;
     for (let d = today - 1; d >= Math.max(born, today - LOOK_BACK); d--) {
       if (!matchesDay(r, d)) continue;
-      const slot = slotKey(d, slotsOf(task).at(-1) ?? null);
-      if (!own?.has(slot)) v.allDay.push({ task, slot, min: null, done: false, since: d });
+      const last = slotsOf(task).at(-1) ?? null;
+      const slot = slotKey(d, last);
+      if (!own?.has(slot) && !before(d, last)) v.allDay.push({ task, slot, min: null, done: false, since: d });
       break;
     }
   }

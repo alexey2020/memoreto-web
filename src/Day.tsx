@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { AddBar } from "./AddBar";
 import { dayName, moveTask, TZ, type nowParts } from "./core/actions";
-import { buildDay, type Line } from "./core/day";
+import { buildDay, nextLine, type Line } from "./core/day";
 import { estimateTotal } from "./core/estimate";
 import { t } from "./core/lang";
 import { dayParts, parseDate } from "./core/schedule";
 import { dateText } from "./core/words";
 import type { Snapshot } from "./core/store";
 import { useDrag } from "./drag";
-import { TaskRow } from "./TaskRow";
+import { Fresh, TaskRow } from "./TaskRow";
 import { Welcome } from "./Welcome";
 
 const cap = (x: string) => x[0].toUpperCase() + x.slice(1);
@@ -39,16 +39,20 @@ export function Day({ s, now, go: target, onGone }: { s: Snapshot; now: ReturnTy
   /** Сдвиг от сегодня: в полночь список сам переходит на новый день */
   const [shift, setShift] = useState(() => (target ? shiftFor(target, s, now.day) : 0));
   const [open, setOpen] = useState<Target | null>(target);
+  /** Только что добавленное кнопкой «+»: пока карточка раскрыта, дело стоит под полем, а не в списке */
+  const [freshId, setFresh] = useState<string | null>(null);
+  const fresh = s.tasks.find((x) => x.id === freshId);
   const day = now.day + shift;
-  const v = buildDay(s.tasks, s.marks, day, now.day, TZ);
-  const total = estimateTotal([...v.allDay, ...v.timed].map((l) => l.task.est));
+  const full = buildDay(s.tasks, s.marks, day, now.day, TZ);
+  const total = estimateTotal([...full.allDay, ...full.timed].map((l) => l.task.est));
+  const v = fresh ? buildDay(s.tasks.filter((x) => x !== fresh), s.marks, day, now.day, TZ) : full;
   const sections: [string, Line[]][] = [[t.day.allDay, v.allDay], [t.day.timed, v.timed], [t.day.week, v.week], [t.day.done, v.done]];
   // От смены повтора или времени срабатывание получает другое имя — карточка при этом не закрывается
   const same = open ? sections.flatMap(([, l]) => l).filter((l) => l.task.id === open.task) : [];
   const shown = same.find((l) => l.slot === open?.slot) ?? same[0];
   const near = Math.abs(shift) <= 1;
   const wd = t.date.wd[dayParts(day).wd - 1];
-  const go = (n: number) => { setShift(n); setOpen(null); if (target) onGone(); };
+  const go = (n: number) => { setShift(n); setOpen(null); setFresh(null); if (target) onGone(); };
 
   return (
     <>
@@ -60,12 +64,13 @@ export function Day({ s, now, go: target, onGone }: { s: Snapshot; now: ReturnTy
         </button>
         <button className="arrow" aria-label={t.day.next} onClick={() => go(shift + 1)}>›</button>
       </header>
-      <AddBar s={s} now={now} day={day} />
-      {s.welcome ? <Welcome s={s} /> : sections.every(([, l]) => !l.length) && <p className="empty">{t.day.empty}</p>}
+      <AddBar s={s} now={now} day={day} onFresh={setFresh} />
+      {fresh && <Fresh line={nextLine(fresh, s.marks, now.day, now.min)} s={s} now={now} onFold={() => setFresh(null)} />}
+      {s.welcome ? <Welcome s={s} /> : !fresh && sections.every(([, l]) => !l.length) && <p className="empty">{t.day.empty}</p>}
       {sections.map(([name, lines]) => lines.length > 0 && (
         <section key={name}>
           <h2>{name}</h2>
-          <Lines lines={lines} sortable={lines === v.allDay || lines === v.week} shown={shown} s={s} now={now} onOpen={setOpen} />
+          <Lines lines={lines} sortable={lines === v.allDay || lines === v.week} shown={shown} s={s} now={now} onOpen={(x) => { setOpen(x); setFresh(null); }} />
         </section>
       ))}
     </>

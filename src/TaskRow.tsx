@@ -35,13 +35,16 @@ export function TaskRow({ line, s, now, open, grip, onOpen }: { line: Line; s: S
         {open ? (
           <>
             <Title key={task.id} task={task} />
+            {/* Пустое место справа от названия. Для клавиатуры и чтения с экрана есть стрелка */}
+            <span className="blank" aria-hidden="true" onClick={onOpen} />
+            <button className="star" aria-label={t.card.star} aria-pressed={!!task.star} onClick={() => void editTask(task, { star: !task.star || undefined })}><Star /></button>
             <button className="fold" aria-label={t.card.fold} onClick={onOpen}>⌃</button>
           </>
         ) : (
           <>
             <button className="title" aria-expanded={false} onClick={onOpen}>
               {line.min !== null && <time>{fmtMinutes(line.min)}</time>}
-              <span>{task.title}{extra && <small> · {extra}</small>}</span>
+              <span>{task.star && <Star label={t.card.star} />}{task.title}{extra && <small> · {extra}</small>}</span>
             </button>
             {grip && (
               <button className="grip" aria-label={t.card.move(task.title)} aria-description={t.card.moveHow} {...grip}>
@@ -56,19 +59,33 @@ export function TaskRow({ line, s, now, open, grip, onOpen }: { line: Line; s: S
   );
 }
 
-/** Название правится там же, где написано */
+const Star = ({ label }: { label?: string }) => (
+  <svg className="sign" viewBox="0 0 16 16" {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}>
+    <path d="M8 1.6l1.95 4.1 4.45.6-3.25 3.1.8 4.45L8 11.7l-3.95 2.15.8-4.45L1.6 6.3l4.45-.6z" />
+  </svg>
+);
+
+/** Карточка только что добавленного дела: стоит под полем, даже если дело на другом дне */
+export const Fresh = ({ line, s, now, onFold }: { line: Line; s: Snapshot; now: Now; onFold: () => void }) => (
+  <ul className="fresh"><TaskRow key={line.task.id} line={line} s={s} now={now} open onOpen={onFold} /></ul>
+);
+
+/** Название правится там же, где написано. Поле шириной с текст: его меряет невидимая копия (.fits в styles.css) */
 function Title({ task }: { task: WithId<Task> }) {
   const [title, setTitle] = useState(task.title);
   return (
-    <input className="name" aria-label={t.card.name} value={title} maxLength={300} enterKeyHint="done"
+    <span className="fits" data-text={title}><input className="name" size={1} aria-label={t.card.name} value={title} maxLength={300} enterKeyHint="done"
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      onChange={(e) => { setTitle(e.target.value); if (e.target.value.trim()) void editTask(task, { title: e.target.value.trim() }); }} />
+      onChange={(e) => { setTitle(e.target.value); if (e.target.value.trim()) void editTask(task, { title: e.target.value.trim() }); }} /></span>
   );
 }
 
 const Chip = ({ on, children, ...rest }: { on?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) => (
   <button type="button" className={on ? "chip on" : "chip"} aria-pressed={!!on} {...rest}>{children}</button>
 );
+
+/** Пункт меню «Новая категория»; номера категорий такими не бывают */
+const NEW = "new";
 
 function Card({ line, waiting, s, now }: { line: Line; waiting?: number; s: Snapshot; now: Now }) {
   const { task } = line;
@@ -106,13 +123,18 @@ function Card({ line, waiting, s, now }: { line: Line; waiting?: number; s: Snap
         ))}
       </div>
 
-      <div className="chips" role="group" aria-label={t.card.category}>
-        {s.cats.map((c) => (
-          <Chip key={c.id} on={task.cat === c.id} onClick={() => void editTask(task, { cat: task.cat === c.id ? undefined : c.id })}>
-            <i className="dot" style={{ background: c.color }} />{c.name}
-          </Chip>
-        ))}
-        {newCat === null ? <Chip onClick={() => setNewCat("")}>{t.card.addCat}</Chip> : (
+      <div className="pick">
+        <i className="dot" style={{ background: s.cats.find((c) => c.id === task.cat)?.color ?? "var(--line)" }} />
+        {newCat === null ? (
+          <select aria-label={t.card.category} value={s.cats.some((c) => c.id === task.cat) ? task.cat : ""} onChange={(e) => {
+            if (e.target.value === NEW) setNewCat("");
+            else void editTask(task, { cat: e.target.value || undefined });
+          }}>
+            <option value="">{t.card.noCat}</option>
+            {s.cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value={NEW}>{t.card.addCat}</option>
+          </select>
+        ) : (
           <form className="inline" onSubmit={(e) => {
             e.preventDefault();
             const name = newCat.trim();

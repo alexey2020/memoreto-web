@@ -70,6 +70,30 @@ describe("перенос из бота", () => {
     expect(d.s().tasks.map((x) => x.title).sort()).toEqual(["Аренда", "Зарядка утром", "Новое"]);
   });
 
+  it("просроченное дело встаёт в свой день, и о нём сказано до копирования", async () => {
+    const more = bot();
+    const once = (id: number, title: string, date: string, o: object = {}) => ({ id, title, rule: { type: "once" as const, date, allDay: true }, est: null, created: 1, ...o });
+    more.tasks.push(once(20, "Подарок", "2020-12-12"), once(21, "Документы", "2020-12-13"), once(22, "Сделано", "2020-12-13", { marks: [{ slot: "1", at: 1 }] }), once(23, "Потом", "2099-01-01"));
+    const p = await d.imp.planImport(more);
+    const day = Date.parse("2020-12-12") / 86_400_000;
+    expect(p.late).toEqual([{ title: "Документы", day: day + 1 }, { title: "Подарок", day }]);
+    await d.imp.applyImport(p);
+    expect(buildDay(d.s().tasks, d.s().marks, day, day + 1, "Europe/Luxembourg").allDay.map((l) => l.task.title)).toEqual(["Подарок"]);
+    // Повторный импорт о них уже не говорит
+    expect((await d.imp.planImport(more)).late).toEqual([]);
+  });
+
+  it("несделанное сегодня утром после импорта остаётся в списке", async () => {
+    const more = bot();
+    const now = Date.parse("2026-12-13T12:00:00Z");
+    more.tasks.push({ id: 30, title: "Таблетки", rule: { type: "daily", every: 1, times: ["08:00"] }, est: null, created: now });
+    await d.imp.applyImport(await d.imp.planImport(more));
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const day = Date.parse("2026-12-13") / 86_400_000;
+    expect(buildDay(d.s().tasks, d.s().marks, day, day, tz).timed.map((l) => l.task.title)).toContain("Таблетки");
+    expect(buildDay(d.s().tasks, d.s().marks, day - 1, day, tz).timed).toEqual([]);
+  });
+
   it("дело, заведённое здесь вручную, не повторяется", async () => {
     await d.act.addTask("батарейки", { backlog: true, type: "once" });
     expect(await d.imp.planImport(bot())).toMatchObject({ tasks: 2, skipped: 1 });

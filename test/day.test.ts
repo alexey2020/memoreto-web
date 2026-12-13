@@ -59,3 +59,23 @@ describe("список дня", () => {
     expect(names(t, m, "2026-12-10")).toEqual([]);
   });
 });
+
+it("в день добавления нет времени, которое уже прошло", () => {
+  const TZ = "Europe/Luxembourg";
+  const day = parseDate("2026-12-14")!;
+  const created = Date.parse("2026-12-14T11:00:00Z"); // 12:00 на часах
+  const task = (rule: object) => ({ id: "n", k: "task" as const, title: "Зарядка", est: null, created, rule: { type: "daily" as const, every: 1, ...rule } });
+  const slots = (rule: object, on: number, today = on, marks: Marks = new Map()) => {
+    const v = buildDay([task(rule)], marks, on, today, TZ);
+    return [...v.allDay, ...v.timed, ...v.done].map((l) => l.slot);
+  };
+  expect(slots({ times: ["08:00"] }, day)).toEqual([]);
+  expect(slots({ times: ["08:00"] }, day + 1)).toEqual(["2026-12-15 08:00"]);
+  expect(slots({ times: ["08:00", "20:00"] }, day)).toEqual(["2026-12-14 20:00"]);
+  expect(slots({ allDay: true }, day)).toEqual(["2026-12-14"]);
+  // Отмеченное остаётся
+  expect(slots({ times: ["08:00"] }, day, day, new Map([["n", new Map([["2026-12-14 08:00", { id: "m", k: "mark", task: "n", slot: "2026-12-14 08:00", at: created }]])]]))).toEqual(["2026-12-14 08:00"]);
+  // «До отметки» не ждёт со времени, которого не было
+  expect(slots({ type: "weekly", every: undefined, days: [1], times: ["08:00"], carry: true }, day + 1)).toEqual([]);
+  expect(slots({ type: "weekly", every: undefined, days: [1], times: ["20:00"], carry: true }, day + 1)).toEqual(["2026-12-14 20:00"]);
+});

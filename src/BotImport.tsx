@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CodeInput } from "./CodeInput";
 import { applyImport, fetchFromBot, ImportError, planImport, type Plan } from "./core/botimport";
-import { tasksCats } from "./core/words";
+import { dateText, tasksCats } from "./core/words";
 import { used } from "./core/usage";
 import { flushed, getSnapshot, type Snapshot } from "./core/store";
 
@@ -47,6 +47,7 @@ export function BotImport({ s }: { s: Snapshot }) {
       {plan ? (
         <>
           <p>Будет добавлено: {counts(plan)}.</p>
+          {plan.late.length > 0 && <p>Просроченные, будут в своих днях: {plan.late.map((x) => `${x.title} (${dateText(x.day)})`).join(", ")}.</p>}
           {plan.skipped > 0 && <p className="hint">Уже есть здесь или удалено: {plan.skipped}. Это не добавится.</p>}
           {plan.nag > 0 && <p className="hint">Настойчивый режим не скопируется, дел с ним: {plan.nag}. Включите его в карточке дела галочкой «Напоминать каждые 5 минут».</p>}
           {plan.paused.length > 0 && <p className="hint">Выключены в боте и не скопируются: {plan.paused.join(", ")}.</p>}

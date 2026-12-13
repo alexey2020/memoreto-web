@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useGrow } from "./grow";
-import { addShop, addTasks, dayName, setNotice, TZ, whenText, type nowParts } from "./core/actions";
+import { addShop, addTasks, dayName, newId, setNotice, TZ, whenText, type nowParts } from "./core/actions";
 import { estimateMark } from "./core/estimate";
 import { askParse, type Failure } from "./core/neuroparse";
 import { parseTasks, type Parsed } from "./core/parse";
@@ -20,7 +20,8 @@ export function NoticeLine({ s, hint }: { s: Snapshot; hint: string }) {
   );
 }
 
-export function AddBar({ s, now, day, backlog, cat }: { s: Snapshot; now: ReturnType<typeof nowParts>; day: number; backlog?: boolean; cat?: string }) {
+/** onFresh — раскрыть карточку этого нового дела; null — свернуть: человек пишет следующее */
+export function AddBar({ s, now, day, backlog, cat, onFresh }: { s: Snapshot; now: ReturnType<typeof nowParts>; day: number; backlog?: boolean; cat?: string; onFresh: (id: string | null) => void }) {
   const [text, setText] = useState("");
   /** Нейроразбор этого текста: идёт, готов или не получился. Текст поправили — он больше не действует */
   const [neuro, setNeuro] = useState<{ text: string; got: Parsed[] | Failure | null } | null>(null);
@@ -46,11 +47,16 @@ export function AddBar({ s, now, day, backlog, cat }: { s: Snapshot; now: Return
   const usual = backlog ? choices.length - 1 : day === now.day + 1 ? 1 : 0;
 
   /** rule — для дел, у которых срок в тексте не нашёлся */
-  const add = (rule: Rule) => {
+  const add = (rule: Rule, unfold = false) => {
     const ready = list.filter((x) => x.title);
     if (!ready.length) return;
-    void addTasks(ready.map((x) => ({ ...x, rule: x.rule ?? rule, nag: x.nag && !!x.rule })), cat);
+    const id = newId();
+    void addTasks(ready.map((x) => ({ ...x, rule: x.rule ?? rule, nag: x.nag && !!x.rule })), cat, id);
     setText("");
+    if (!unfold || ready.length > 1) return;
+    onFresh(id);
+    // Клавиатура телефона закрыла бы карточку
+    (document.activeElement as HTMLElement | null)?.blur();
   };
   const ask = async () => {
     setNeuro({ text, got: null });
@@ -67,12 +73,13 @@ export function AddBar({ s, now, day, backlog, cat }: { s: Snapshot; now: Return
     const when = list.map((x) => whenText(x.rule!, now.day) + extra(x));
     return new Set(when).size === 1 ? `${when[0]}: ${list.map((x) => x.title).join(", ")}` : list.map((x, i) => `${x.title} (${when[i]})`).join(", ");
   };
-  const submit = () => {
+  /** Enter добавляет сразу, «+» ещё и раскрывает карточку дела */
+  const submit = (unfold = false) => {
     if (shop?.length) {
       void addShop(shop);
       setText("");
       setNotice({ text: t.did.toShop(shop.join(", ")) });
-    } else add(choices[usual][1]);
+    } else add(choices[usual][1], unfold);
   };
 
   return (
@@ -82,7 +89,7 @@ export function AddBar({ s, now, day, backlog, cat }: { s: Snapshot; now: Return
           ref={field}
           value={text}
           rows={1}
-          onChange={(e) => { setText(e.target.value); if (s.notice) setNotice(null); }}
+          onChange={(e) => { setText(e.target.value); onFresh(null); if (s.notice) setNotice(null); }}
           onKeyDown={(e) => {
             // Enter добавляет, новая строка — Shift+Enter или вставка готового списка
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -95,7 +102,7 @@ export function AddBar({ s, now, day, backlog, cat }: { s: Snapshot; now: Return
           autoComplete="off"
           maxLength={8000}
         />
-        <button className="plus" aria-label={t.common.add} disabled={!(p?.title || shop?.length)}>+</button>
+        <button type="button" className="plus" aria-label={shop || many ? t.common.add : t.add.plus} disabled={!(p?.title || shop?.length)} onClick={() => submit(true)}>+</button>
       </div>
       {shop ? <p className="line">{shop.length ? <span className="cut">{t.add.shop(shop.join(", "))}</span> : <span className="hint">{t.add.shopEmpty}</span>}</p>
         : !text.trim() ? <NoticeLine s={s} hint={t.add.example} />

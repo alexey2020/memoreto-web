@@ -83,7 +83,7 @@ export const en: Dict = {
     day: "What to do and when",
     backlog: "What to do someday",
     example: "For example: tomorrow at 9 call the bank",
-    noTitle: "And what should be done?",
+    plus: "Add and open its card", noTitle: "And what should be done?",
     shop: (items) => `To the shopping list: ${items}`,
     shopEmpty: "What should we add to the shopping list?",
     ask: "✨ Parse", asking: "Parsing…", nag: "persistent",
@@ -110,6 +110,7 @@ export const en: Dict = {
   },
 
   card: {
+    star: "Important",
     nag: "Remind me every 5 minutes until I check it off (up to an hour)",
     done: (title) => `Done: ${title}`,
     move: (title) => `Move: ${title}`,
@@ -125,7 +126,7 @@ export const en: Dict = {
     dontRemind: (time) => `Don’t remind me at ${time}`,
     when: "When",
     estimate: "How long it takes", zero: "Just keeping an eye on it, takes no time",
-    category: "Category", addCat: "+ Category", newCat: "New category", ok: "Done",
+    category: "Category", noCat: "No category", addCat: "+ New category", newCat: "New category", ok: "Done",
     note: "Note", remove: "Delete",
     repeat: "Repeat", once: "Doesn’t repeat", daily: "Every day", days: "Every few days", weekly: "On days of the week", monthly: "Every month",
     date: "Date",

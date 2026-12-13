@@ -51,14 +51,14 @@ function placed(rule: Rule): string {
   return whenText(rule, day) + (first !== null ? t.when.first(dayName(first, day)) : "");
 }
 
-/** Несколько дел разом: одна запись в истории, одна «Отменить» */
-export function addTasks(list: { title: string; rule: Rule; est?: number; nag?: boolean }[], cat?: string) {
+/** Несколько дел разом: одна запись в истории, одна «Отменить». first — номер первого, если он нужен заранее */
+export function addTasks(list: { title: string; rule: Rule; est?: number; nag?: boolean }[], cat?: string, first = newId()) {
   // Просим браузер не выбрасывать наши данные при нехватке места
   void navigator.storage?.persist?.().catch(() => {});
   const at = Date.now();
   const when = new Set(list.map((x) => placed(x.rule)));
   const saved = change(
-    list.map(({ title, rule, est, nag }, i) => [newId(), { k: "task", title: title.slice(0, 300), rule, est: est ?? null, created: at + i, ...(cat && { cat }), ...(nag && { nag }) }]),
+    list.map(({ title, rule, est, nag }, i) => [i ? newId() : first, { k: "task", title: title.slice(0, 300), rule, est: est ?? null, created: at + i, ...(cat && { cat }), ...(nag && { nag }) }]),
     list.length === 1 ? t.did.added(list[0].title, [...when][0]) : t.did.addedMany(list.length, when.size === 1 ? [...when][0] : ""),
   );
   // После записи: первое дело закрывает приветствие, а до этого ничего не считаем

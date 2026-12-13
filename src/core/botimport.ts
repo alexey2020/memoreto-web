@@ -2,7 +2,7 @@
  * Разовый перенос дел из Telegram-бота. Бот отдаёт копию по одноразовому коду прямо этой странице, шифруем здесь.
  * Когда бот остановится — удалить вместе с src/BotImport.tsx и worker/src/web.ts в reminder-bot.
  */
-import type { Rule } from "./schedule";
+import { localDay, localToUtc, parseDate, type Rule } from "./schedule";
 import { accessCode, getSnapshot, hasRecord, write } from "./store";
 import { RING_CAT, type Data } from "./types";
 
@@ -16,7 +16,9 @@ export interface FromBot {
   paused: string[];
   nag: number;
 }
-export interface Plan { changes: [string, Data][]; tasks: number; cats: number; shop: number; skipped: number; paused: string[]; nag: number }
+export interface Plan { changes: [string, Data][]; tasks: number; cats: number; shop: number; skipped: number; paused: string[]; nag: number;
+  /** Несделанные разовые дела, день которых прошёл: их видно только в том дне */
+  late: { title: string; day: number }[] }
 
 export class ImportError extends Error {}
 
@@ -49,9 +51,11 @@ async function idOf(kind: string, id: number): Promise<string> {
 export async function planImport(x: FromBot): Promise<Plan> {
   const s = getSnapshot();
   const changes: [string, Data][] = [];
-  const plan: Plan = { changes, tasks: 0, cats: 0, shop: 0, skipped: 0, paused: x.paused, nag: x.nag - x.tasks.filter((t) => t.nag).length };
+  const plan: Plan = { changes, tasks: 0, cats: 0, shop: 0, skipped: 0, paused: x.paused, late: [], nag: x.nag - x.tasks.filter((t) => t.nag).length };
   const cats = new Map<number, string>();
   const now = Date.now();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const today = localDay(now, tz);
   for (const [i, c] of x.cats.entries()) {
     const same = s.cats.find((o) => (c.ring ? o.id === RING_CAT : norm(o.name) === norm(c.name)));
     const id = same?.id ?? (c.ring ? RING_CAT : await idOf("cat", c.id));
@@ -67,11 +71,16 @@ export async function planImport(x: FromBot): Promise<Plan> {
     const id = await idOf("task", t.id);
     if (hasRecord(id) || have.has(`${norm(t.title)}|${ruleKey(t.rule)}`)) { plan.skipped++; continue; }
     const cat = t.cat === undefined ? undefined : cats.get(t.cat);
-    changes.push([id, { k: "task", title: t.title, rule: t.rule, est: t.est, created: t.created, ...(t.note && { note: t.note }), ...(cat && { cat }), ...(t.nag && { nag: true }) }]);
+    changes.push([id, { k: "task", title: t.title, rule: t.rule, est: t.est,
+      // Повторяющееся ведём с начала дня: несделанное сегодня утром должно остаться в списке
+      created: t.rule.type === "once" ? t.created : Math.min(t.created, localToUtc(localDay(t.created, tz), 0, tz)), ...(t.note && { note: t.note }), ...(cat && { cat }), ...(t.nag && { nag: true }) }]);
     for (const [i, m] of (t.marks ?? []).entries()) changes.push([await idOf(`mark${i}`, t.id), { k: "mark", task: id, slot: m.slot, at: m.at }]);
     for (const [i, z] of (t.snoozes ?? []).entries()) changes.push([await idOf(`snooze${i}`, t.id), { k: "snooze", task: id, slot: z.slot, until: z.until }]);
     plan.tasks++;
+    const day = t.rule.type === "once" && !t.rule.week && !t.rule.backlog && !t.rule.carry && !t.marks?.length ? parseDate(t.rule.date) : null;
+    if (day !== null && day < today) plan.late.push({ title: t.title, day });
   }
+  plan.late.sort((a, b) => b.day - a.day);
   const shop = new Set(s.shop.filter((i) => !i.bought).map((i) => norm(i.title)));
   for (const i of x.shop) {
     const id = await idOf("shop", i.id);

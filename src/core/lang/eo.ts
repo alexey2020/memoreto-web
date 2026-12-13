@@ -82,7 +82,7 @@ export const eo: Dict = {
     day: "Kion fari kaj kiam",
     backlog: "Kion fari iam",
     example: "Ekzemple: morgaŭ je la 9 telefoni al la banko",
-    noTitle: "Kaj kion fari?",
+    plus: "Aldoni kaj malfermi ĝian karton", noTitle: "Kaj kion fari?",
     shop: (items) => `Al la aĉetlisto: ${items}`,
     shopEmpty: "Kion aldoni al la aĉetlisto?",
     ask: "✨ Analizi", asking: "Analizas…", nag: "insiste",
@@ -109,6 +109,7 @@ export const eo: Dict = {
   },
 
   card: {
+    star: "Grava",
     nag: "Memorigi ĉiujn 5 minutojn, ĝis mi markos ĝin (ĝis unu horo)",
     done: (title) => `Farita: ${title}`,
     move: (title) => `Movi: ${title}`,
@@ -124,7 +125,7 @@ export const eo: Dict = {
     dontRemind: (time) => `Ne memorigi je ${time}`,
     when: "Kiam",
     estimate: "Kiom da tempo", zero: "Nur por atenti, ne postulas tempon",
-    category: "Kategorio", addCat: "+ Kategorio", newCat: "Nova kategorio", ok: "Preta",
+    category: "Kategorio", noCat: "Sen kategorio", addCat: "+ Nova kategorio", newCat: "Nova kategorio", ok: "Preta",
     note: "Noto", remove: "Forigi",
     repeat: "Ripeto", once: "Ne ripeti", daily: "Ĉiutage", days: "Ĉiujn kelkajn tagojn", weekly: "Laŭ semajntagoj", monthly: "Ĉiumonate",
     date: "Dato",

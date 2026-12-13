@@ -117,17 +117,41 @@ describe("нейропохвала: устройство", () => {
   });
   it("пока не включили, ничего не уходит", async () => {
     await act.addTask("Банк", { type: "once", backlog: true });
+    // Прежняя настройка готовых фраз Claude не включает
     await store.saveShared({ praise: "always" });
+    expect(s().praise).toBe("off");
     await act.toggle(line());
     await settle();
+    expect(sent).toEqual([]);
+    expect(s().notice!.text).toBe("Сделано: Банк");
+  });
+  it("одна настройка: частота и согласие вместе, нейроразбор не задевает", async () => {
+    await neuro.setNeuro(true, ["parse"]);
+    expect([s().praise, s().neuro]).toEqual(["off", ["parse"]]);
+    await neuro.setPraise("always");
+    expect([s().praise, s().neuro]).toEqual(["always", ["praise", "parse"]]);
+    await neuro.setPraise("off");
+    expect([s().praise, s().neuro]).toEqual(["off", ["parse"]]);
+    await neuro.setNeuro(true);
+    expect(s().praise).toBe("sometimes");
+    // Раньше «выключена» хранилась отдельно от согласия
+    await store.saveShared({ praise: "off", neuro: ["praise"] });
+    expect(s().praise).toBe("off");
+    await neuro.setPraise("sometimes");
+    expect(s().praise).toBe("sometimes");
+  });
+  it("без связи — готовая фраза, к Claude ничего не уходит", async () => {
+    await act.addTask("Банк", { type: "once", backlog: true });
+    await neuro.setPraise("always");
+    vi.stubGlobal("navigator", { languages: ["ru"], onLine: false });
+    await act.toggle(line()); await settle();
     expect(sent).toEqual([]);
     expect(s().notice!.soft).toBe(true);
   });
   it("сначала «Сделано», потом похвала на том же месте, и отменить можно", async () => {
     await act.addTask("Банк", { type: "once", backlog: true });
     await act.editTask(s().tasks[0], { note: "СЕКРЕТ" });
-    await store.saveShared({ praise: "always" });
-    await neuro.setNeuro(true);
+    await neuro.setPraise("always");
     void act.toggle(line());
     expect(s().notice!.text).toBe("Сделано: Банк");
     await settle();

@@ -1,10 +1,11 @@
 /** Хранилище: в IndexedDB лежит только шифротекст, расшифрованное живёт в памяти открытой страницы. */
 import { detect, lang, t, useLang, type Lang } from "./lang";
 import { byPlace } from "./order";
-import { authToken, dataKey, formatCode, fromBase64, newCode, newId, open, readCode, seal, toBase64, VERSION } from "./crypto";
+import { authToken, dataKey, formatCode, fromBase64, newCode, newId, open, seal, toBase64 } from "./crypto";
 import { snoozeKey } from "./wake";
 import { merge, same } from "./merge";
-import { RING_ID, SETTINGS_ID, type Category, type Data, type Mark, type Neuro, type PraiseMode, type Ring, type Shared, type ShopItem, type Snooze, type Task, type WithId } from "./types";
+import { openCopyPage, readOpenCopy, validRecord, type OpenCopy } from "./opencopy";
+import { SETTINGS_ID, type Category, type Data, type Mark, type Neuro, type PraiseMode, type Ring, type Shared, type ShopItem, type Snooze, type Task, type WithId } from "./types";
 
 type Bytes = Uint8Array<ArrayBuffer>;
 /**
@@ -32,12 +33,14 @@ export interface Snapshot {
   moving: { left: number } | null;
   /** Утреннее время, общее для устройств; null — ещё не меняли */
   morning: number | null;
-  /** Как часто хвалить после отметки */
+  /** Как часто хвалить после отметки. Хвалит Claude, поэтому без согласия на него — «выключена» */
   praise: PraiseMode;
   /** Включённые нейрофункции */
   neuro: Neuro[];
   /** Первое знакомство: здесь ещё ничего нет и приветствие не закрывали */
   welcome: boolean;
+  /** Код только что создан при знакомстве, и человек ещё не подтвердил, что сохранил его */
+  saveCode: boolean;
   /** Анонимная статистика (usage.ts) */
   stats: boolean;
   ring: Ring | null;
@@ -56,8 +59,9 @@ let entries = new Map<string, Data>();
 const pending = new Set<{ changes: [string, Data][] }>();
 let version = 0;
 let greeted = false;
+let saveCode = false;
 let queue: Promise<unknown> = Promise.resolve();
-let snap: Snapshot = { status: "loading", error: "", tasks: [], cats: [], shop: [], marks: new Map(), snoozes: new Map(), bell: null, sync: null, moving: null, morning: null, praise: "sometimes", neuro: [], stats: true, welcome: false, ring: null, ringTested: 0, version: 0, notice: null };
+let snap: Snapshot = { status: "loading", error: "", tasks: [], cats: [], shop: [], marks: new Map(), snoozes: new Map(), bell: null, sync: null, moving: null, morning: null, praise: "off", neuro: [], stats: true, welcome: false, saveCode: false, ring: null, ringTested: 0, version: 0, notice: null };
 const listeners = new Set<() => void>();
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("memoreto");
 
@@ -71,7 +75,7 @@ function emit(patch: Partial<Snapshot> = {}) {
   const marks: Snapshot["marks"] = new Map();
   const snoozes: Snapshot["snoozes"] = new Map();
   let morning: number | null = null;
-  let praise: PraiseMode = "sometimes";
+  let praise: PraiseMode = "off";
   let neuro: Neuro[] = [];
   let stats = true;
   let own = 0;
@@ -82,7 +86,7 @@ function emit(patch: Partial<Snapshot> = {}) {
     if (data.k === "task") tasks.push({ ...data, id });
     else if (data.k === "cat") cats.push({ ...data, id });
     else if (data.k === "shop") shop.push({ ...data, id });
-    else if (data.k === "set") (morning = data.morning ?? null), (praise = data.praise ?? "sometimes"), (neuro = data.neuro ?? []), (stats = data.stats ?? true);
+    else if (data.k === "set") (morning = data.morning ?? null), (neuro = data.neuro ?? []), (praise = neuro.includes("praise") ? data.praise ?? "sometimes" : "off"), (stats = data.stats ?? true);
     else if (data.k === "ring") ring = data;
     else if (data.k === "snooze") {
       // С двух устройств может прийти по записи об одном и том же: показываем одну, снимаем все (copies)
@@ -95,7 +99,7 @@ function emit(patch: Partial<Snapshot> = {}) {
     }
   }
   const byAge = (a: { created: number; id: string }, b: { created: number; id: string }) => a.created - b.created || a.id.localeCompare(b.id);
-  snap = { ...snap, tasks: tasks.sort(byPlace), cats: cats.sort(byAge), shop: shop.sort(byAge), marks, snoozes, morning, praise, neuro, stats, welcome: !own && !greeted, ring, version, ...patch };
+  snap = { ...snap, tasks: tasks.sort(byPlace), cats: cats.sort(byAge), shop: shop.sort(byAge), marks, snoozes, morning, praise, neuro, stats, welcome: !own && !greeted, saveCode, ring, version, ...patch };
   listeners.forEach((fn) => fn());
 }
 
@@ -132,6 +136,7 @@ async function load() {
   const speak = said ?? (saved ? "ru" : detect());
   if (!said) meta.put(speak, "lang");
   greeted = !!(await result(meta.get("greeted")));
+  saveCode = !!(await result(meta.get("saveCode")));
   const rows = (await result(tx.objectStore("records").getAll())) as Row[];
   await finished;
   code = saved ?? fresh;
@@ -449,6 +454,14 @@ export async function closeWelcome() {
   channel?.postMessage(0);
 }
 
+/** Просьба сохранить код не пропадает ни от первого дела, ни от перезагрузки — только по кнопке */
+export async function askToSaveCode(ask: boolean) {
+  saveCode = ask;
+  emit();
+  await setLocal("saveCode", ask || undefined);
+  channel?.postMessage(0);
+}
+
 /** Сменить язык: на экране сразу, в других вкладках и в фоновой части — из хранилища */
 export async function setLang(next: Lang) {
   useLang(next);
@@ -459,38 +472,28 @@ export async function setLang(next: Lang) {
 
 export const accessCode = () => formatCode(code);
 
-interface Backup { app: "memoreto"; v: number; made: string; records: { id: string; rev: number; at: number; blob: string }[] }
-
-/** Резервная копия — те же зашифрованные записи. Открыть её можно только с кодом доступа. */
+/** Резервная копия: страница, которую прочитает любой. Без кода синхронизации, секретов кольца и следов удалённого. */
 export async function makeBackup(): Promise<string> {
   await queue;
-  const rows = (await result(db!.transaction("records").objectStore("records").getAll())) as Row[];
-  const b: Backup = { app: "memoreto", v: VERSION, made: new Date().toISOString(), records: rows.map(({ id, rev, at, blob }) => ({ id, rev, at, blob: toBase64(blob) })) };
-  return JSON.stringify(b);
+  const at = await rowsOf();
+  const records = [...entries].filter(([, d]) => d.k !== "gone" && d.k !== "ring").map(([id, data]) => ({ id, at: at.get(id)?.at ?? Date.now(), data }));
+  const copy: OpenCopy = { app: "memoreto", open: 1, made: new Date().toISOString(), records };
+  return openCopyPage(snap, copy, Intl.DateTimeFormat().resolvedOptions().timeZone);
 }
 
 export class BackupError extends Error {}
 
-/** Заменить всё содержимое копией. Сначала проверяем, что она целиком открывается, и только потом пишем. */
-export async function restoreBackup(text: string, typed: string): Promise<number> {
-  const next = readCode(typed);
-  if (!next) throw new BackupError(t.backupError.code);
-  let b: Backup;
-  try {
-    b = JSON.parse(text) as Backup;
-  } catch {
-    throw new BackupError(t.backupError.file);
-  }
-  if (b?.app !== "memoreto" || !Array.isArray(b.records)) throw new BackupError(t.backupError.file);
-  if (b.v !== VERSION) throw new BackupError(t.backupError.version);
+/** Восстановить из резервной копии. Сначала проверяем её целиком, и только потом пишем. Код синхронизации берём новый: прежнего в ней нет. */
+export async function restoreBackup(text: string): Promise<number> {
+  const copy = readOpenCopy(text);
+  if (!copy?.records.every(validRecord)) throw new BackupError(t.settings.notBackup);
+  const next = newCode();
   const nextKey = await dataKey(next);
-  let rows: Row[];
-  try {
-    rows = b.records.map((r) => ({ id: r.id, rev: r.rev, at: r.at, blob: fromBase64(r.blob) }));
-    await Promise.all(rows.map((r) => open(nextKey, r.id, r.rev, r.blob)));
-  } catch {
-    throw new BackupError(t.backupError.wrong);
-  }
+  return replaceAll(next, await Promise.all(copy.records.map(async ({ id, at, data }) => ({ id, rev: 1, at, blob: await seal(nextKey, id, 1, data) }))));
+}
+
+/** Заменить всё содержимое. Сюда доходят только проверенные записи */
+async function replaceAll(next: string, rows: Row[]): Promise<number> {
   await queue;
   const tx = db!.transaction(["meta", "records"], "readwrite");
   const finished = done(tx);
@@ -499,6 +502,7 @@ export async function restoreBackup(text: string, typed: string): Promise<number
   tx.objectStore("meta").put(next, "code");
   // Код мог стать другим: синхронизацию после восстановления включают заново
   tx.objectStore("meta").delete("sync");
+  tx.objectStore("meta").delete("saveCode");
   await finished;
   await load();
   emit({ notice: null, error: "", sync: null });

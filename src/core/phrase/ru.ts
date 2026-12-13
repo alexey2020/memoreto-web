@@ -1,13 +1,17 @@
 /** Русские правила разбора. Что найдено — вырезается из фразы, остаток станет названием. */
 import { weekStart, dayParts, type Rule } from "../schedule";
-import { addMonths, dated as datedFrom, nextDate, nextWd, NOTHING, B, E, type Cut, type Found, type Now } from "./cut";
+import { addMonths, dated as datedFrom, nextDate, nextWd, NOTHING, soon, STOP, B, E, type Cut, type Found, type Now } from "./cut";
 
 const WD = ["понедельник(?:ам?|у)?|пн", "вторник(?:ам?|у)?|вт", "сред(?:а|у|ам|ы|е)|ср", "четверг(?:ам?|у)?|чт", "пятниц(?:а|у|ам|ы|е)|пт", "суббот(?:а|у|ам|ы|е)|сб", "воскресень(?:е|я|ям|ю)|вс"];
 const ANY_WD = WD.join("|");
 const wdOf = (s: string) => WD.findIndex((w) => new RegExp(`^(?:${w})$`, "iu").test(s)) + 1;
 const MONTHS = ["янв(?:аря|арь)?", "фев(?:раля|раль)?", "март?а?", "апр(?:еля|ель)?", "ма[йя]", "июн[ья]?", "июл[ья]?", "авг(?:уста?)?", "сен(?:тября|тябрь|т)?", "окт(?:ября|ябрь)?", "ноя(?:бря|брь)?", "дек(?:абря|абрь)?"];
-const WORDS: Record<string, number> = { один: 1, одну: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10 };
-const NUM = `\\d{1,3}|${Object.keys(WORDS).join("|")}`;
+const ONES: Record<string, number> = { один: 1, одну: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9 };
+const TEENS: Record<string, number> = { десять: 10, одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14, пятнадцать: 15, шестнадцать: 16, семнадцать: 17, восемнадцать: 18, девятнадцать: 19 };
+const TENS: Record<string, number> = { двадцать: 20, тридцать: 30, сорок: 40, пятьдесят: 50, шестьдесят: 60, семьдесят: 70, восемьдесят: 80, девяносто: 90 };
+const MANY: Record<string, number> = { ...TEENS, ...Object.fromEntries(Object.entries(TENS).flatMap(([t, n]) => [...Object.entries(ONES).map(([o, k]) => [`${t} ${o}`, n + k]), [t, n]])) };
+const WORDS: Record<string, number> = { ...ONES, ...MANY };
+const NUM = `\\d{1,3}|${Object.keys(MANY).join("|")}|${Object.keys(ONES).join("|")}`;
 const num = (s: string) => WORDS[s.toLowerCase()] ?? Number(s);
 
 export const LEFT = "в|во|на|к|с|и|по|начиная с";
@@ -49,12 +53,11 @@ export function readRu(c: Cut, now: Now): Found {
   else if (take("ежедневно|каждый день")) Object.assign(rule, { type: "daily", every: 1 });
 
   // ---------- Через … ----------
-  if ((m = take(`через (?:(полчаса)|(полтора часа)|(?:(${NUM}) )?(минут\\p{L}*|мин|час\\p{L}*))`))) {
-    const plus = m[1] ? 30 : m[2] ? 90 : (m[3] ? num(m[3]) : 1) * (/^ч/i.test(m[4]) ? 60 : 1);
-    const at = now.min + plus;
-    date = now.day + Math.floor(at / 1440);
-    times = [at % 1440];
-  } else if ((m = take(`через (?:(${NUM}) )?(дн\\p{L}+|день|недел\\p{L}+|месяц\\p{L}*)`))) {
+  if ((m = take("через (?:(?<ch>\\d{1,2}):(?<cm>[0-5]\\d)(?::\\d{2})?(?: час(?:а|ов|ик\\p{L}*)?)?|(?<half>полчас(?:а|ов|ик\\p{L}*)?)|(?<quart>четверть часа)|(?<hourHalf>полтора часа|часа полтора|час с половиной)"
+    + `|(?<nHalf>${NUM}) с половиной час(?:а|ов|ик\\p{L}*)?|(?<dec>\\d{1,2}[.,]\\d{1,2}) ?(?:час(?:а|ов|ик\\p{L}*)?|ч)|час(?:а|ов) (?<hBack>${NUM})|минут (?<mBack>${NUM})`
+    + `|(?:(?<h>${NUM}) ?)?(?<hour>час(?:а|ов|ик\\p{L}*)?|ч)(?:\\.? ?(?:и )?(?<hm>${NUM}) ?(?:минут\\p{L}*|мин|м)| (?<word>${Object.keys(MANY).join("|")})| (?<digits>\\d{2})${STOP})?`
+    + `|(?:(?<m>${NUM}) ?)?(?:минут\\p{L}*|мин))`))) [date, times] = soon(now, m.groups!, num);
+  else if ((m = take(`через (?:(${NUM}) )?(дн\\p{L}+|день|недел\\p{L}+|месяц\\p{L}*)`))) {
     const n = m[1] ? num(m[1]) : 1;
     date = /^м/i.test(m[2]) ? addMonths(now.day, n) : now.day + n * (/^н/i.test(m[2]) ? 7 : 1);
   }

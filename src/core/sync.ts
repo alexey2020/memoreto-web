@@ -190,7 +190,7 @@ export async function enableSync() {
   await alone(async () => {
     await ensureCode();
     const old = await getLocal<SyncState>("sync");
-    // Первый раз берём заготовленный код: им могли зашифровать резервную копию. Если синхронизация здесь уже была, код нужен новый.
+    // Первый раз берём заготовленный код. Если синхронизация здесь уже была, код нужен новый.
     const next = old ? newCode() : undefined;
     const r = await exchange(next ? await authToken(next) : await currentAuth(), { since: 0, push: [], create: true });
     // Прежняя синхронизация могла остаться на других устройствах (made), кольцо — у неё; иначе забрали бы ссылку себе

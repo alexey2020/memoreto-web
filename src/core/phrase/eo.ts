@@ -1,6 +1,6 @@
 /** Правила разбора для эсперанто. Буквы с крышечками понимаются и без них: morgaŭ, morgaux, morgau. */
 import { dayParts, weekStart, type Rule } from "../schedule";
-import { addMonths, B, dated, E, nextDate, nextWd, NOTHING, type Cut, type Found, type Now } from "./cut";
+import { addMonths, B, dated, E, nextDate, nextWd, NOTHING, soon, STOP, type Cut, type Found, type Now } from "./cut";
 
 const HATS: Record<string, string> = { ĉ: "(?:ĉ|c[xh]?)", ĝ: "(?:ĝ|g[xh]?)", ĥ: "(?:ĥ|h[xh]?)", ĵ: "(?:ĵ|j[xh]?)", ŝ: "(?:ŝ|s[xh]?)", ŭ: "(?:ŭ|ux?|w)" };
 export const hats = (src: string) => src.replace(/[ĉĝĥĵŝŭ]/g, (x) => HATS[x]);
@@ -12,11 +12,14 @@ const MONTHS = ["januar", "februar", "mart", "april", "maj", "juni", "juli", "a�
 const MONTH = MONTHS.join("|");
 const moOf = (s: string) => MONTHS.findIndex((x) => new RegExp(`^(?:${hats(x)})$`, "i").test(s)) + 1;
 const ONES = ["unu", "du", "tri", "kvar", "kvin", "ses", "sep", "ok", "naŭ", "dek"];
-const WORDS = [...ONES, "dek unu", "dek du", "dek kvin", "dudek", "tridek", "kvardek"];
-const VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 30, 40];
+/** Место слова в списке и есть число минус один: до 99 */
+const WORDS = Array.from({ length: 99 }, (_, i) => {
+  const [tens, one] = [Math.floor((i + 1) / 10), (i + 1) % 10];
+  return [tens > 1 ? `${ONES[tens - 1]}dek` : tens ? "dek" : "", one ? ONES[one - 1] : ""].filter(Boolean).join(" ");
+});
 const alt = (words: string[]) => [...words].sort((a, b) => b.length - a.length).join("|");
 const NUM = `\\d{1,3}|${alt(WORDS)}`;
-const num = (s: string) => VALUES[WORDS.findIndex((w) => new RegExp(`^(?:${hats(w)})$`, "i").test(s))] ?? Number(s);
+const num = (s: string) => WORDS.findIndex((w) => new RegExp(`^(?:${hats(w)})$`, "i").test(s)) + 1 || Number(s);
 /** Часы словами: «je la oka» */
 const HOURS = [...ONES, "dek[- ]?unu", "dek[- ]?du"].map((w) => `${w}an?`);
 const hourOf = (s: string) => HOURS.findIndex((w) => new RegExp(`^(?:${hats(w)})$`, "i").test(s)) + 1;
@@ -62,12 +65,11 @@ export function readEo(c: Cut, now: Now): Found {
   else if (take("ĉiutage|ĉiun tagon")) Object.assign(rule, { type: "daily", every: 1 });
 
   // ---------- Post … ----------
-  if ((m = take(`post (?:(duon(?:a )?horon?)|((?:unu )?horo kaj duono)|(?:(${NUM}) )?(minutoj?|min|horoj?))`))) {
-    const plus = m[1] ? 30 : m[2] ? 90 : (m[3] ? num(m[3]) : 1) * (/^h/i.test(m[4]) ? 60 : 1);
-    const at = now.min + plus;
-    date = now.day + Math.floor(at / 1440);
-    times = [at % 1440];
-  } else if ((m = take(`post (?:(${NUM}) )?(tagoj?|semajnoj?|monatoj?)`))) {
+  if ((m = take("post (?:(?<ch>\\d{1,2}):(?<cm>[0-5]\\d)(?::\\d{2})?(?: horoj?)?|(?<half>duon(?:a )?horon?)|(?<quart>kvaron(?:a )?horon?)|(?<hourHalf>(?:unu )?horo kaj duono)"
+    + `|(?<nHalf>${NUM}) (?:horoj kaj duono|kaj duona horoj)|(?<dec>\\d{1,2}[.,]\\d{1,2}) ?(?:horoj?|h)`
+    + `|(?:(?<h>${NUM}) ?)?(?<hour>horoj?|h)(?:,? ?(?:kaj )?(?<hm>${NUM}) ?(?:minutoj?|min|m)| (?<digits>\\d{2})${STOP})?`
+    + `|(?:(?<m>${NUM}) ?)?(?:minutoj?|min))`))) [date, times] = soon(now, m.groups!, num);
+  else if ((m = take(`post (?:(${NUM}) )?(tagoj?|semajnoj?|monatoj?)`))) {
     const n = m[1] ? num(m[1]) : 1;
     date = /^m/i.test(m[2]) ? addMonths(now.day, n) : now.day + n * (/^s/i.test(m[2]) ? 7 : 1);
   }

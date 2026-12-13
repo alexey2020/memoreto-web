@@ -9,7 +9,7 @@ import { dateText } from "./core/words";
 import type { Snapshot } from "./core/store";
 import { useDrag } from "./drag";
 import { Fresh, TaskRow } from "./TaskRow";
-import { Welcome } from "./Welcome";
+import { SaveCode, Welcome } from "./Welcome";
 
 const cap = (x: string) => x[0].toUpperCase() + x.slice(1);
 
@@ -66,6 +66,7 @@ export function Day({ s, now, go: target, onGone }: { s: Snapshot; now: ReturnTy
       </header>
       <AddBar s={s} now={now} day={day} onFresh={setFresh} />
       {fresh && <Fresh line={nextLine(fresh, s.marks, now.day, now.min)} s={s} now={now} onFold={() => setFresh(null)} />}
+      {!s.welcome && s.saveCode && s.sync?.on && <SaveCode />}
       {s.welcome ? <Welcome s={s} /> : !fresh && sections.every(([, l]) => !l.length) && <p className="empty">{t.day.empty}</p>}
       {sections.map(([name, lines]) => lines.length > 0 && (
         <section key={name}>

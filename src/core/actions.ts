@@ -3,7 +3,7 @@ import { ONCE, type Line } from "./day";
 import { reorder } from "./order";
 import { firstDay } from "./parse";
 import { t } from "./lang";
-import { askPraise, neuroOn } from "./neuro";
+import { askPraise } from "./neuro";
 import { readyPraise, shouldPraise } from "./praise";
 import { dayParts, fmtDay, fmtMinutes, localDay, localMinutes, parseDate, weekStart, type Rule } from "./schedule";
 import { before, copies, getSnapshot, newId, setNotice, write as save, type Notice } from "./store";
@@ -124,7 +124,7 @@ export function toggle(line: Pick<Line, "task" | "slot">) {
   const marks = copies("mark", task.id, slot);
   if (marks.length) return write(marks.map((id) => [id, { k: "gone" }]));
   const kind = shouldPraise(getSnapshot().praise);
-  const neuro = kind && neuroOn("praise") && navigator.onLine;
+  const neuro = kind && navigator.onLine;
   const saved = change([[newId(), { k: "mark", task: task.id, slot, at: Date.now() }], ...dropSnoozes(task.id, slot)], kind && !neuro ? readyPraise() : t.did.done(task.title), kind && !neuro);
   if (neuro) void praiseLater(task, slot);
   else if (kind) used("praise");

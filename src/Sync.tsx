@@ -128,7 +128,7 @@ export function Copy({ text, label = t.common.copy }: { text: string; label?: st
   return <button className="btn" onClick={() => void navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 2000); })}>{done ? t.common.copied : label}</button>;
 }
 
-function Join({ busy, onCode, onClose }: { busy: boolean; onCode: (code: string) => void; onClose: () => void }) {
+export function Join({ busy, onCode, onClose }: { busy: boolean; onCode: (code: string) => void; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   return (
     <form className="restore" onSubmit={(e) => { e.preventDefault(); onCode(typed); }}>

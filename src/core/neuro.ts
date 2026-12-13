@@ -3,12 +3,21 @@ import { lang } from "./lang";
 import { fmtDay, localMinutes, matchesDay, slotMinutes, fmtMinutes } from "./schedule";
 import type { Marks } from "./day";
 import { getSnapshot, saveShared } from "./store";
-import type { Neuro, Task, WithId } from "./types";
+import type { Neuro, PraiseMode, Task, WithId } from "./types";
 
 /** Что есть сейчас. Появится новое — само оно не включится: человек соглашался только на то, что в его списке. */
 export const NEURO: Neuro[] = ["praise", "parse"];
 export const neuroOn = (f: Neuro) => getSnapshot().neuro.includes(f);
-export const setNeuro = (on: boolean, list = NEURO) => saveShared({ neuro: NEURO.filter((f) => (list.includes(f) ? on : neuroOn(f))) });
+export const setNeuro = (on: boolean, list = NEURO) => saveShared({
+  neuro: NEURO.filter((f) => (list.includes(f) ? on : neuroOn(f))),
+  // До 13.12.2026 «выключена» записывалась отдельно от согласия: включаем — значит, снова хвалит
+  ...(on && list.includes("praise") && getSnapshot().praise === "off" && { praise: "sometimes" as const }),
+});
+/** Одна настройка похвалы: «иногда» и «всегда» — это и согласие на Claude */
+export const setPraise = (mode: PraiseMode) => saveShared({
+  neuro: NEURO.filter((f) => (f === "praise" ? mode !== "off" : neuroOn(f))),
+  ...(mode !== "off" && { praise: mode }),
+});
 
 const LOOK_BACK = 60;
 /** Сколько раз подряд дело отмечено, считая этот */

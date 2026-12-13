@@ -1,6 +1,6 @@
 /** Английские правила разбора. */
 import { dayParts, weekStart, type Rule } from "../schedule";
-import { addMonths, B, dated, E, nextDate, nextWd, NOTHING, type Cut, type Found, type Now } from "./cut";
+import { addMonths, B, dated, E, nextDate, nextWd, NOTHING, soon, STOP, type Cut, type Found, type Now } from "./cut";
 
 const WD = ["monday|mon", "tuesday|tues|tue", "wednesday|wed", "thursday|thurs|thur|thu", "friday|fri", "saturday|sat", "sunday|sun"];
 /** Без предлога берём только полные названия: «sun cream» и «sat down» — не дни */
@@ -10,9 +10,14 @@ const wdOf = (s: string) => WD.findIndex((w) => new RegExp(`^(?:${w})s?$`, "i").
 const MONTHS = ["jan(?:uary)?", "feb(?:ruary)?", "mar(?:ch)?", "apr(?:il)?", "may", "june?", "july?", "aug(?:ust)?", "sept?(?:ember)?", "oct(?:ober)?", "nov(?:ember)?", "dec(?:ember)?"];
 const MONTH = MONTHS.join("|");
 const moOf = (s: string) => MONTHS.findIndex((x) => new RegExp(`^(?:${x})$`, "i").test(s)) + 1;
-const WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40 };
-const NUM = `\\d{1,3}|${Object.keys(WORDS).join("|")}`;
-const num = (s: string) => WORDS[s.toLowerCase()] ?? Number(s);
+const ONES: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+const TEENS: Record<string, number> = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const MANY: Record<string, number> = { ...TEENS, ...Object.fromEntries(Object.entries(TENS).flatMap(([t, n]) => [...Object.entries(ONES).map(([o, k]) => [`${t} ${o}`, n + k]), [t, n]])) };
+const WORDS: Record<string, number> = { a: 1, an: 1, ...ONES, ...MANY };
+const MANY_RE = Object.keys(MANY).join("|").replaceAll(" ", "[ -]");
+const NUM = `\\d{1,3}|${MANY_RE}|${Object.keys(ONES).join("|")}|an|a`;
+const num = (s: string) => WORDS[s.toLowerCase().replace("-", " ")] ?? Number(s);
 const TH = "(?:st|nd|rd|th)";
 const END = "(?=\\s*(?:[,.;:\u0001]|$))";
 
@@ -53,12 +58,11 @@ export function readEn(c: Cut, now: Now): Found {
   else if (take(`every ?day|each day|daily${END}|daily(?= at)`)) Object.assign(rule, { type: "daily", every: 1 });
 
   // ---------- In … ----------
-  if ((m = take(`in (?:(half an hour|half hour)|(an hour and a half)|(${NUM}) (minutes?|mins?|hours?|hrs?))`))) {
-    const plus = m[1] ? 30 : m[2] ? 90 : num(m[3]) * (/^h/i.test(m[4]) ? 60 : 1);
-    const at = now.min + plus;
-    date = now.day + Math.floor(at / 1440);
-    times = [at % 1440];
-  } else if ((m = take(`in (${NUM}) (days?|weeks?|months?)`))) {
+  if ((m = take("in (?:(?<ch>\\d{1,2}):(?<cm>[0-5]\\d)(?::\\d{2})?(?: hours?)?|(?<half>half an hour|(?:a )?half hour)|(?<quart>(?:a )?quarter (?:of an )?hour)|(?<hourHalf>an hour and a half)"
+    + `|(?<nHalf>${NUM}) and a half hours?|(?<dec>\\d{1,2}\\.\\d{1,2}) ?(?:hours?|hrs?|h)`
+    + `|(?<h>${NUM}) ?(?<hour>hours?|hrs?|h)(?:,? ?(?:and )?(?<hm>${NUM}) ?(?:minutes?|mins?|m)| (?<word>${MANY_RE})| (?<digits>\\d{2})${STOP})?`
+    + `|(?<m>${NUM}) ?(?:minutes?|mins?))`))) [date, times] = soon(now, m.groups!, num);
+  else if ((m = take(`in (${NUM}) (days?|weeks?|months?)`))) {
     const n = num(m[1]);
     date = /^m/i.test(m[2]) ? addMonths(now.day, n) : now.day + n * (/^w/i.test(m[2]) ? 7 : 1);
   }

@@ -20,9 +20,7 @@ type Tab = (typeof TABS)[number];
 const target = () => { const m = /^#open\/([0-9a-f]+)\/(.+)$/.exec(location.hash); return m && { task: m[1], slot: decodeURIComponent(m[2]) }; };
 /** Перенос из бота: раздел в настройках, пока виден только по этому адресу */
 const IMPORT = "#import";
-/** Из приветствия — сразу к нейрофункциям */
-const NEURO = "#neuro";
-const tabFromUrl = (): Tab => location.hash === IMPORT || location.hash === NEURO ? "settings" : TABS.find((x) => `#${x}` === location.hash) ?? "day";
+const tabFromUrl = (): Tab => location.hash === IMPORT ? "settings" : TABS.find((x) => `#${x}` === location.hash) ?? "day";
 
 /** Проверка кольца пришла, пока страница открыта. Где включены уведомления, об этом скажет уведомление. */
 function RingToast({ tested, quiet }: { tested: number; quiet: boolean }) {
@@ -73,7 +71,7 @@ function App() {
         {tab === "day" && <Day key={go.n} s={s} now={now} go={go.to} onGone={() => { setGo((g) => ({ ...g, to: null })); history.replaceState(null, "", "#day"); }} />}
         {tab === "backlog" && <Backlog s={s} now={now} />}
         {tab === "shop" && <Shop s={s} />}
-        {tab === "settings" && <Settings s={s} fromBot={location.hash === IMPORT} toNeuro={location.hash === NEURO} />}
+        {tab === "settings" && <Settings s={s} fromBot={location.hash === IMPORT} />}
       </main>
       <RingToast tested={s.ringTested} quiet={!!s.bell} />
       <nav className="tabs" aria-label={t.tabs.label}>

@@ -99,11 +99,12 @@ function Card({ line, waiting, s, now }: { line: Line; waiting?: number; s: Snap
 
   return (
     <div className="card">
-      {s.bell && !line.done && !r.week && !r.backlog && (parseDate(line.slot.slice(0, 10)) ?? parseDate(r.date) ?? now.day) <= now.day && (
+      {/* У дела без времени откладывать нечего; отложенное раньше можно отменить */}
+      {s.bell && !line.done && (line.min !== null || waiting !== undefined) && !r.week && !r.backlog && (parseDate(line.slot.slice(0, 10)) ?? parseDate(r.date) ?? now.day) <= now.day && (
         <div className="chips" role="group" aria-label={t.card.snooze}>
           <span className="label">{t.card.snooze}</span>
-          <Chip onClick={() => void snooze(line, 15)}>{t.card.min15}</Chip>
-          <Chip onClick={() => void snooze(line, 60)}>{t.card.hour1}</Chip>
+          {line.min !== null && <Chip onClick={() => void snooze(line, 15)}>{t.card.min15}</Chip>}
+          {line.min !== null && <Chip onClick={() => void snooze(line, 60)}>{t.card.hour1}</Chip>}
           {waiting !== undefined && <Chip on aria-label={t.card.dontRemind(clock(waiting))} onClick={() => void unsnooze(line)}>{t.card.until(clock(waiting))}</Chip>}
         </div>
       )}

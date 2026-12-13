@@ -40,9 +40,31 @@ export class Cut {
       .replace(new RegExp(`(?<![\\p{L}\\d])(?:(?:${left})\\s+)*(?:${left})\\s*(?=\u0001)`, "giu"), "")
       .replace(/[\s,;:—–-]*\u0001[\s,;:—–-]*/g, " ")
       .replace(/\s+/g, " ")
+      .replace(/ \.$/, "")
       .replace(/^[\s,.;:—–-]+|[\s,;:—–-]+$/g, "");
     return t ? t[0].toUpperCase() + t.slice(1) : "";
   }
+}
+
+/** Конец фразы или знак: после него число без слова «минут» — точно минуты, а не «20 отжиманий» */
+export const STOP = "(?=\\s*(?:[,.;:\u0001]|$))";
+/**
+ * «Через 1 час 20 минут» в любом языке → день и минуты суток. Имена кусков общие для всех правил:
+ * ch:cm — «1:20», half, quart, hourHalf — «полчаса», «четверть часа», «полтора часа», nHalf — «два с половиной часа»,
+ * dec — «1,5 часа», hour — слово «час» с числом h и минутами hm,
+ * hBack и mBack — «часа два», «минут 20», остальное — минуты m.
+ */
+export function soon(now: Now, g: Record<string, string | undefined>, num: (s: string) => number): [number, number[]] {
+  const n = (s: string | undefined) => (s ? num(s) : 1);
+  const plus = g.cm ? Number(g.ch) * 60 + Number(g.cm)
+    : g.half ? 30 : g.quart ? 15 : g.hourHalf ? 90
+    : g.nHalf ? num(g.nHalf) * 60 + 30
+    : g.dec ? Math.round(Number(g.dec.replace(",", ".")) * 60)
+    : g.hBack ? num(g.hBack) * 60
+    : g.hour ? n(g.h) * 60 + (g.hm ?? g.word ?? g.digits ? num((g.hm ?? g.word ?? g.digits)!) : 0)
+    : n(g.m ?? g.mBack);
+  const at = now.min + plus;
+  return [now.day + Math.floor(at / 1440), [at % 1440]];
 }
 
 /** Следующий день недели; сегодняшний не подходит — с ним разбирается вызывающий */

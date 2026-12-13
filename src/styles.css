@@ -70,9 +70,11 @@ header.plain { flex-direction: column; align-items: flex-start; justify-content:
 .title time { font-variant-numeric: tabular-nums; font-weight: 600; }
 .grip { width: 44px; height: 48px; flex: none; display: grid; place-items: center; color: var(--hint); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .grip svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.pull { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .sorting { user-select: none; -webkit-user-select: none; }
 .sorting .task:not(.drag) { transition: transform .15s; }
-.task.drag { position: relative; z-index: 2; border-radius: 14px; box-shadow: 0 6px 20px rgb(0 0 0 / .28); }
+.task.drag { background: var(--soft); position: relative; z-index: 2; border-radius: 14px; box-shadow: 0 6px 20px rgb(0 0 0 / .28); }
+.drag .title { cursor: grabbing; }
 .drag .grip { cursor: grabbing; color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .sorting .task:not(.drag) { transition: none; } }
 .done .title { color: var(--hint); }

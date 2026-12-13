@@ -42,12 +42,12 @@ export function TaskRow({ line, s, now, open, grip, onOpen }: { line: Line; s: S
           </>
         ) : (
           <>
-            <button className="title" aria-expanded={false} onClick={onOpen}>
+            <button className={grip ? "title pull" : "title"} aria-expanded={false} onClick={onOpen} {...grip?.row}>
               {line.min !== null && <time>{fmtMinutes(line.min)}</time>}
               <span>{task.star && <Star label={t.card.star} />}{task.title}{extra && <small> · {extra}</small>}</span>
             </button>
             {grip && (
-              <button className="grip" aria-label={t.card.move(task.title)} aria-description={t.card.moveHow} {...grip}>
+              <button className="grip" aria-label={t.card.move(task.title)} aria-description={t.card.moveHow} {...grip.handle}>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h11M2.5 10.5h11" /></svg>
               </button>
             )}

@@ -1,9 +1,15 @@
-/** Порядок дел в списках. Пока дело не двигали, его место — по времени создания, поэтому новые встают в конец. */
+/** Порядок дел в списках. Пока дело не двигали, его место — по времени создания, поэтому новые встают в конец. В бэклоге наоборот: новые сверху. */
 import type { Task, WithId } from "./types";
 
 type Placed = Pick<WithId<Task>, "id" | "pos" | "created">;
 export const place = (t: Pick<Task, "pos" | "created">) => t.pos ?? t.created;
 export const byPlace = (a: Placed, b: Placed) => place(a) - place(b) || a.created - b.created || a.id.localeCompare(b.id);
+
+/** Места над всеми делами бэклога для n новых, сверху вниз */
+export function backlogTop(tasks: Task[], n = 1): number[] {
+  const top = tasks.reduce((min, x) => (x.rule.backlog ? Math.min(min, place(x)) : min), Date.now());
+  return Array.from({ length: n }, (_, i) => top - (n - i) * 1000);
+}
 
 /**
  * Новые места, чтобы дело id встало в видимом списке на позицию to.

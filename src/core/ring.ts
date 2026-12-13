@@ -1,4 +1,5 @@
 /** Кольцо Pebble: ссылка и ключи — зашифрованная запись аккаунта, присланное превращается в дела бэклога. */
+import { backlogTop } from "./order";
 import { COLORS } from "./colors";
 import { t } from "./lang";
 import { newMailKeys, openMail } from "./mail";
@@ -29,8 +30,10 @@ export async function takeMail(mail: Mail[]): Promise<string[]> {
   const ring = current();
   if (!ring || !mail.length) return [];
   const changes: [string, Data][] = [];
+  // Последнее сказанное — выше всех
+  const tops = backlogTop(getSnapshot().tasks, mail.length);
   const done: string[] = [];
-  for (const m of mail) {
+  for (const m of [...mail].sort((a, b) => a.at - b.at)) {
     if (!hasRecord(m.id)) {
       let text: string;
       try {
@@ -40,7 +43,7 @@ export async function takeMail(mail: Mail[]): Promise<string[]> {
         console.error(e);
         continue;
       }
-      changes.push([m.id, { k: "task", title: cap(text.trim().replace(/[.!]+$/, "")).slice(0, 200), rule: { type: "once", backlog: true }, est: null, created: m.at, cat: RING_CAT, ring: m.at }]);
+      changes.push([m.id, { k: "task", title: cap(text.trim().replace(/[.!]+$/, "")).slice(0, 200), rule: { type: "once", backlog: true }, est: null, created: m.at, pos: tops.pop(), cat: RING_CAT, ring: m.at }]);
     }
     done.push(m.id);
   }

@@ -1,6 +1,6 @@
 /** Действия с делами. Каждое можно отменить: notice.undo возвращает записи как были. */
 import { ONCE, type Line } from "./day";
-import { reorder } from "./order";
+import { backlogTop, reorder } from "./order";
 import { firstDay } from "./parse";
 import { t } from "./lang";
 import { askPraise } from "./neuro";
@@ -57,8 +57,9 @@ export function addTasks(list: { title: string; rule: Rule; est?: number; nag?: 
   void navigator.storage?.persist?.().catch(() => {});
   const at = Date.now();
   const when = new Set(list.map((x) => placed(x.rule)));
+  const tops = backlogTop(getSnapshot().tasks, list.length);
   const saved = change(
-    list.map(({ title, rule, est, nag }, i) => [i ? newId() : first, { k: "task", title: title.slice(0, 300), rule, est: est ?? null, created: at + i, ...(cat && { cat }), ...(nag && { nag }) }]),
+    list.map(({ title, rule, est, nag }, i) => [i ? newId() : first, { k: "task", title: title.slice(0, 300), rule, est: est ?? null, created: at + i, ...(rule.backlog && { pos: tops[i] }), ...(cat && { cat }), ...(nag && { nag }) }]),
     list.length === 1 ? t.did.added(list[0].title, [...when][0]) : t.did.addedMany(list.length, when.size === 1 ? [...when][0] : ""),
   );
   // После записи: первое дело закрывает приветствие, а до этого ничего не считаем
@@ -96,7 +97,9 @@ export const clock = (ms: number) => fmtMinutes(localMinutes(ms, TZ));
 export function schedule(task: WithId<Task>, rule: Rule) {
   // Карточка могла дописать время уже после удаления дела — не воскрешаем его
   if (!getSnapshot().tasks.some((x) => x.id === task.id)) return Promise.resolve();
-  const changes: [string, Data][] = [[task.id, { ...plain(task), rule }]];
+  // В бэклог — наверх; из бэклога — на обычное место по времени создания
+  const pos = !!rule.backlog === !!task.rule.backlog ? task.pos : rule.backlog ? backlogTop(getSnapshot().tasks)[0] : undefined;
+  const changes: [string, Data][] = [[task.id, { ...plain(task), rule, pos }]];
   changes.push(...copies("mark", task.id, ONCE).map((id): [string, Data] => [id, { k: "gone" }]));
   changes.push(...dropSnoozes(task.id));
   return change(changes, `${task.title} — ${whenText(rule, nowParts().day)}`);

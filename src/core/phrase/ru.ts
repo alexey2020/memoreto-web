@@ -1,6 +1,6 @@
 /** Русские правила разбора. Что найдено — вырезается из фразы, остаток станет названием. */
 import { weekStart, dayParts, type Rule } from "../schedule";
-import { addMonths, dated as datedFrom, nextDate, nextWd, NOTHING, soon, STOP, B, E, type Cut, type Found, type Now } from "./cut";
+import { addMonths, dated as datedFrom, nextDate, nextWd, NOTHING, NOT_SUM, NOT_SUM_AFTER, DASHED, soon, STOP, B, E, type Cut, type Found, type Now } from "./cut";
 
 const WD = ["понедельник(?:ам?|у)?|пн", "вторник(?:ам?|у)?|вт", "сред(?:а|у|ам|ы|е)|ср", "четверг(?:ам?|у)?|чт", "пятниц(?:а|у|ам|ы|е)|пт", "суббот(?:а|у|ам|ы|е)|сб", "воскресень(?:е|я|ям|ю)|вс"];
 const ANY_WD = WD.join("|");
@@ -21,7 +21,7 @@ export function readRu(c: Cut, now: Now): Found {
   const dated = (d: number, mo: number, year?: string) => datedFrom(now, d, mo, year);
   take("(?:напомни(?:те|ть)?|напоминай(?:те)?)(?: мне)?(?: о том)?(?:,? что)?");
   const rule: Partial<Rule> = {};
-  const backlog = take("(?:добавь |добавить |запиши |закинь )?в бэклог(?: добавь)?|когда-нибудь|как-нибудь потом");
+  const backlog = take("(?:добавь |добавить |запиши |закинь )?в бэклог(?: добавь)?|когда-нибудь|как-нибудь потом|(?:отложи |отложить )?на потом|потом(?=:)");
 
   let date: number | null = null;
   let week: number | null = null;
@@ -39,6 +39,7 @@ export function readRu(c: Cut, now: Now): Found {
     const d = Number(m[1] ?? m[2] ?? m[3] ?? m[4]);
     if (d >= 1 && d <= 31) Object.assign(rule, { type: "monthly", days: [d] });
   } else if (take("каждый месяц|ежемесячно")) Object.assign(rule, { type: "monthly", days: [] });
+  else if (take(`кажд(?:ый|ого) года?|ежегодно|раз в год|кажд(?:ое|ого)(?= \\d{1,2}(?:-?го)? (?:${MONTHS.join("|")})${E})`)) rule.type = "yearly";
   else if (take("(?:по|в) будн(?:ям|ие дни|им дням|и)|кажд\\p{L}+ будн\\p{L}+(?: д(?:ень|ня))?")) Object.assign(rule, { type: "weekly", days: [1, 2, 3, 4, 5] });
   else if (take("по выходным|кажд\\p{L}+ выходн\\p{L}+")) Object.assign(rule, { type: "weekly", days: [6, 7] });
   else if ((m = take(`(?:кажд\\p{L}+|по) (?:${ANY_WD})(?:(?:, ?| и (?:по |кажд\\p{L}+ )?| )(?:${ANY_WD}))*`))) {
@@ -79,7 +80,10 @@ export function readRu(c: Cut, now: Now): Found {
     else if ((m = take(`${from}(\\d{1,2})(?:-?го)? (${MONTHS.join("|")})(?: (\\d{4})(?: г(?:ода|\\.)?)?)?`))) {
       const mo = MONTHS.findIndex((x) => new RegExp(`^(?:${x})$`, "iu").test(m![3])) + 1;
       date = dated(Number(m[2]), mo, m[4]);
-    } else if ((m = c.look(`${from}(\\d{1,2})\\.(\\d{2})(?:\\.(\\d{4}|\\d{2}))?`)) && (m[4] || !/^во? /i.test(m[0]) || Number(m[2]) > 23)) {
+    } else if ((m = c.look(`${from}${NOT_SUM}${DASHED}`)) && dated(Number(m[2]), Number(m[3]), m[4]) !== null) {
+      take(m[0]);
+      date = dated(Number(m[2]), Number(m[3]), m[4]);
+    } else if ((m = c.look(`${from}${NOT_SUM}(\\d{1,2})\\.(\\d{2})(?:\\.(\\d{4}|\\d{2}))?${NOT_SUM_AFTER}`)) && (m[4] || !/^во? /i.test(m[0]) || Number(m[2]) > 23)) {
       // «в 9.30» — это время, «20.12» — дата
       const d = dated(Number(m[2]), Number(m[3]), m[4]);
       if (d !== null) (take(m[0].replace(/\./g, "\\.")), (date = d));
@@ -94,7 +98,8 @@ export function readRu(c: Cut, now: Now): Found {
 
   // ---------- Время ----------
   if ((m = take("утром|с утра"))) (part = "утр"), (fallback = 9 * 60);
-  else if ((m = take("днём|днем"))) (part = "дн"), (fallback = 14 * 60);
+  // «С днём рождения», «с Днём учителя» — праздник, а не время
+  else if ((m = take("(?<!(?:^|[^\\p{L}])[сС] )(?:днём|днем)"))) (part = "дн"), (fallback = 14 * 60);
   else if ((m = take("вечером"))) (part = "веч"), (fallback = 19 * 60);
   if (!times.length) {
     const one = "\\d{1,2}(?:[:.]\\d{2})?(?: ?(?:час(?:ов|а)?|ч))?(?: (?:утра|дня|вечера|ночи))?";

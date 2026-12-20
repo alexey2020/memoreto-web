@@ -8,12 +8,12 @@ import { Cut, type Found, type Now } from "./phrase/cut";
 import { LEFT as LEFT_EN, readEn } from "./phrase/en";
 import { hats, LEFT as LEFT_EO, readEo } from "./phrase/eo";
 import { LEFT as LEFT_RU, readRu } from "./phrase/ru";
-import { BULLET } from "./shop";
 import { dayParts, fmtDay, fmtMinutes, matchesDay, normalizeRule, parseDate, slotMinutes, type Rule } from "./schedule";
 
 export type { Now };
-/** est и nag бывают только после нейроразбора */
-export interface Parsed { title: string; rule: Rule | null; est?: number; nag?: boolean }
+// Минус перед числом — не маркер: «-5.85$» — сумма
+const BULLET = /^\s*(?:(?:[-–—](?!\d)|[•*·▪◦●☐☑✓✔⬜✅])\s*|\d{1,3}[.)]\s+|\[[ xXхХ]?\]\s*)/u;
+export interface Parsed { title: string; rule: Rule | null; /** Срока нет, но сказано «до отметки»: дело встанет на открытый день с переносом */ carry?: boolean }
 
 function read(text: string, now: Now): [Found, string] {
   // Кириллицу разбираем по-русски при любом языке надписей
@@ -34,14 +34,15 @@ export function parsePhrase(input: string, now: Now): Parsed {
   if (rule.type) {
     if (rule.type === "weekly" && !rule.days!.length) (rule.days = [dayParts(date ?? now.day).wd]), (date = begins ? date : null);
     if (rule.type === "monthly" && !rule.days!.length) (rule.days = [dayParts(date ?? now.day).d]), (date = begins ? date : null);
-    if (rule.type === "daily" && rule.every! > 1) rule.start = fmtDay(date ?? now.day);
+    if (rule.type === "yearly") rule.date = fmtDay(date ?? now.day);
+    else if (rule.type === "daily" && rule.every! > 1) rule.start = fmtDay(date ?? now.day);
     else if (date !== null) rule.start = fmtDay(date);
     return { title, rule: normalizeRule({ ...rule, ...slots }) };
   }
   if (week !== null && !times.length) return { title, rule: { type: "once", date: fmtDay(week), week: true } };
-  if (date === null && !times.length) return { title, rule: null };
+  if (date === null && !times.length) return { title, rule: null, ...(rule.carry && { carry: true }) };
   if (f.todayWd && times.length && times[0] > now.min) date = now.day;
-  if (date === null) date = week ?? (Math.max(...times) > now.min ? now.day : now.day + 1);
+  if (date === null) date = week ?? (now.open !== undefined && now.open > now.day ? now.open : Math.max(...times) > now.min ? now.day : now.day + 1);
   return { title, rule: normalizeRule({ type: "once", date: fmtDay(date), ...slots, carry: begins || rule.carry }) };
 }
 
@@ -59,9 +60,9 @@ export function parseTasks(input: string, now: Now): Parsed[] {
   for (const line of lines) {
     const m = /^([^:]+(?::\d{2}[^:]*)*):(?:\s+(.*))?$/u.exec(line);
     const top = m && parsePhrase(m[1], now);
-    if (m && top?.rule && FILLER.test(top.title) && (m[2] || lines.length > 1)) {
+    if (m && (top?.rule || top?.carry) && FILLER.test(top.title) && (m[2] || lines.length > 1)) {
       // Бэклог по запятым не делим: там пишут мысли целиком
-      const items = !m[2] ? [] : top.rule.backlog ? [m[2]] : m[2].split(/(?<!\d)[,;]|[,;](?!\d)/).map((x) => x.trim()).filter(Boolean);
+      const items = !m[2] ? [] : top.rule?.backlog ? [m[2]] : m[2].split(/(?<!\d)[,;]|[,;](?!\d)/).map((x) => x.trim()).filter(Boolean);
       for (const x of items) out.push(under(m[1], x, now));
       head = m[2] ? "" : m[1];
     } else out.push(head ? under(head, line, now) : parsePhrase(line, now));
@@ -74,7 +75,7 @@ function under(head: string, text: string, now: Now): Parsed {
   const own = parsePhrase(text, now);
   const both = parsePhrase(`${head} ${text}`, now);
   if (own.rule && own.title !== both.title) return own;
-  return { title: own.title, rule: both.rule };
+  return { title: own.title, rule: both.rule, ...((own.carry || both.carry) && { carry: true }) };
 }
 
 /** Ближайший день, когда дело появится в списке, — чтобы сказать, куда оно попало */

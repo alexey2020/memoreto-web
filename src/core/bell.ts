@@ -1,7 +1,7 @@
 /** Уведомления на этом устройстве: включить, выключить, передать серверу моменты, показать по сигналу. */
 import { lang, t } from "./lang";
 import { localDay } from "./schedule";
-import { getLocal, getSnapshot, onErase, saveShared, setBell, setLocal, start, subscribe } from "./store";
+import { getLocal, getSnapshot, onErase, saveShared, setBell, setLocal, start, subscribe, TZ } from "./store";
 import { onBellReset, syncNow } from "./sync";
 import { due, MORNING, wakeTimes, type Alert, type Plan } from "./wake";
 
@@ -9,10 +9,9 @@ import { due, MORNING, wakeTimes, type Alert, type Plan } from "./wake";
 export interface Local { token: string; morning: number; last: number; sent: string; sentAt: number; ringLast?: number; ringTest?: number }
 export type Support = "ok" | "home" | "none" | "denied";
 
-const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const plan = (morning: number): Plan => {
   const s = getSnapshot();
-  return { tasks: s.tasks, marks: s.marks, snoozes: s.snoozes, tz: tz(), morning: s.morning ?? morning };
+  return { tasks: s.tasks, marks: s.marks, snoozes: s.snoozes, tz: TZ, morning: s.morning ?? morning };
 };
 
 export function support(): Support {
@@ -51,9 +50,12 @@ export async function sync(reg: ServiceWorkerRegistration, force = false): Promi
   if (fresh?.token === b.token) await setLocal("bell", { ...fresh, sent, sentAt: now });
 }
 
+/** Браузер не дал разрешения. Почему, он не говорит: закрыли вопрос, спрятал его сам или окно приватное */
+export class Refused extends Error {}
+
 export async function enable() {
   // Разрешение спрашиваем первым: Safari требует, чтобы это случилось сразу после нажатия
-  if ((await Notification.requestPermission()) !== "granted") throw new Error(t.bell.errDenied);
+  if ((await Notification.requestPermission()) !== "granted") throw new Refused();
   const reg = await worker();
   const token = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, "0")).join("");
   await setLocal("bell", { token, morning: MORNING, last: Date.now(), ringLast: Date.now(), sent: "", sentAt: 0 } satisfies Local);
@@ -143,9 +145,17 @@ export async function ring(reg: ServiceWorkerRegistration): Promise<void> {
   let alerts: Alert[] = [];
   let probed = false;
   let text: { title: string; body: string } | undefined;
+  let locked = false;
   const now = Date.now();
   try {
     await start();
+    locked = getSnapshot().status === "locked";
+    if (locked) {
+      // Названий без пароля не прочитать. Сказанное сейчас после разблокировки не повторяем
+      const b = await getLocal<Local>("bell");
+      if (b) await setLocal("bell", { ...b, last: now });
+      throw new Error(t.lock.title);
+    }
     if (getSnapshot().status !== "ready") throw new Error(getSnapshot().error);
     // Дело могли отметить или перенести на другом устройстве. Нет связи — показываем по своим данным.
     await Promise.race([syncNow(), new Promise((r) => setTimeout(r, 6000))]);
@@ -167,13 +177,13 @@ export async function ring(reg: ServiceWorkerRegistration): Promise<void> {
     }
     if (probed) text = { title: t.alert.works, body: t.alert.worksText };
   } catch (e) {
-    console.error(e);
+    if (!locked) console.error(e);
   }
   const look = { icon: "/icon-180.png", lang };
   // Язык известен только после чтения хранилища
   text ??= { title: "Memoreto", body: t.alert.look };
-  if (probed || !alerts.length) await reg.showNotification(text.title, { body: text.body, tag: "memoreto", data: "/", ...look });
-  const today = localDay(now, tz());
+  if (probed || !alerts.length) await reg.showNotification(text.title, { body: text.body, tag: "memoreto", data: "/", ...look, ...(locked && { renotify: true }) });
+  const today = localDay(now, TZ);
   for (const a of alerts) {
     const tag = a.tag === "morning" ? `morning ${today}` : a.tag;
     // Прежнее об этом же деле убираем, а новое должно прозвучать: без renotify замена проходит молча
@@ -183,5 +193,12 @@ export async function ring(reg: ServiceWorkerRegistration): Promise<void> {
       data: a.open ? `/#open/${a.open.task}/${encodeURIComponent(a.open.slot)}` : a.tag.startsWith("ring ") ? "/#backlog" : a.tag.startsWith("test ") ? "/#settings" : "/#day", ...look,
     });
   }
-  await sync(reg).catch((e) => console.error(e));
+  // Дел мы не прочитали: пустой список стёр бы на сервере все моменты
+  if (getSnapshot().status === "ready") await sync(reg).catch((e) => console.error(e));
+}
+
+/** При блокировке: убрать с экрана уведомления с названиями дел */
+export async function clearShown() {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  for (const n of (await reg?.getNotifications()) ?? []) n.close();
 }

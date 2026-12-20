@@ -9,9 +9,6 @@ export const ESTIMATES = [15, 30, 60, 120, 240, 0];
 /** Коротко, рядом с делом и на кнопке: «30м», «2ч» */
 export const fmtEstimate = (min: number) => (!min ? "0" : min % 60 ? `${min}${t.estimate.min}` : `${min / 60}${t.estimate.hour}`);
 
-/** Пометка после названия в списке */
-export const estimateMark = (min: number | null | undefined) => (min ? ` · ${fmtEstimate(min)}` : "");
-
 /**
  * Сумма по делам дня: «1 ч 30 м», а если часть дел без оценки — «1 ч 30 м + ?».
  * Дела с оценкой 0 ничего не добавляют. Складывать нечего — пустая строка.

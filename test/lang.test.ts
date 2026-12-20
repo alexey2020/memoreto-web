@@ -6,7 +6,6 @@ import { eo } from "../src/core/lang/eo";
 import { ru } from "../src/core/lang/ru";
 import { parsePhrase } from "../src/core/parse";
 import { parseDate } from "../src/core/schedule";
-import { hasShopPrefix, shopItems } from "../src/core/shop";
 import { describeRule } from "../src/core/words";
 
 // Суббота, 12 декабря 2026, 15:00
@@ -45,19 +44,15 @@ describe("язык", () => {
     };
     walk(ru, "", "ru"); walk(en, "", "en"); walk(eo, "", "eo");
   });
-  it("покупки", () => {
-    for (const s of ["В покупки: milk, eggs", "add to shopping list: milk, eggs", "To shopping milk, eggs", "Buy: milk, eggs", "al la aĉetlisto: milk, eggs", "Acxetoj: milk, eggs"]) {
-      expect(hasShopPrefix(s), s).toBe(true);
-      expect(shopItems(s)).toEqual(["Milk", "Eggs"]);
-    }
-    for (const s of ["buy milk tomorrow", "go to shop", "to shoppingmall", "aĉeti panon"]) expect(hasShopPrefix(s), s).toBe(false);
-  });
 });
 
 describe("английский", () => {
   it.each([
     ["tomorrow at 9 call the bank", "Call the bank | 13 December 2026 at 09:00"],
     ["Call the bank tomorrow at 9", "Call the bank | 13 December 2026 at 09:00"],
+    ["call mom 25-12-2027", "Call mom | 25 December 2027, any time"],
+    ["call mom on 12-25-2027 at 9", "Call mom | 25 December 2027 at 09:00"],
+    ["call mom 5-6-2027", "Call mom 5-6-2027 | ?"],
     ["remind me to water the plants tomorrow at 7pm", "Water the plants | 13 December 2026 at 19:00"],
     ["remind me tomorrow at 7 pm to water the plants", "Water the plants | 13 December 2026 at 19:00"],
     ["tomorrow morning jog", "Jog | 13 December 2026 at 09:00"],
@@ -96,8 +91,9 @@ describe("английский", () => {
     ["book a doctor in a week", "Book a doctor | 19 December 2026, any time"],
     ["clean the balcony this week", "Clean the balcony | Week of 7–13 December"],
     ["clean the balcony next week", "Clean the balcony | Week of 14–20 December"],
-    ["add to backlog: learn to cook ramen", "Learn to cook ramen | Someday, in the backlog"],
-    ["visit Iceland someday", "Visit Iceland | Someday, in the backlog"],
+    ["add to backlog: learn to cook ramen", "Learn to cook ramen | Later, no date"],
+    ["save for later: learn to cook ramen", "Learn to cook ramen | Later, no date"],
+    ["visit Iceland someday", "Visit Iceland | Later, no date"],
     ["every day at 9 and 21 vitamins", "Vitamins | Every day at 09:00 and 21:00"],
     ["vitamins every day at 9am and 9pm", "Vitamins | Every day at 09:00 and 21:00"],
     ["pills daily at 9 and 10 pm", "Pills | Every day at 21:00 and 22:00"],
@@ -169,4 +165,11 @@ describe("эсперанто", () => {
 
   it.each(["Aĉeti 2 poŝtmarkojn", "Telefoni al la banko", "Legi ĉapitron 5", "Aĉeti lakton 3.2", "Legi la 2-an ĉapitron", "Trovi flugon je 25"])(
     "не время: %s", (text) => { useLang("eo"); expect(show(text)).toBe(`${text} | ?`); });
+});
+
+describe("просроченное не путается с «жду»", () => {
+  it("подпись просроченного без слова «ждёт»", () => {
+    expect([ru.card.since("13 декабря", 2), en.card.since("13 December", 2), eo.card.since("13-a de decembro", 2)])
+      .toEqual(["не сделано с 13 декабря · 2 дня", "not done since 13 December · 2 days", "ne farita ekde la 13-a de decembro · 2 tagoj"]);
+  });
 });

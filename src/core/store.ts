@@ -1,11 +1,17 @@
 /** Хранилище: в IndexedDB лежит только шифротекст, расшифрованное живёт в памяти открытой страницы. */
 import { detect, lang, t, useLang, type Lang } from "./lang";
 import { byPlace } from "./order";
-import { authToken, dataKey, formatCode, fromBase64, newCode, newId, open, seal, toBase64 } from "./crypto";
+import { authToken, codeOf, dataKey, formatCode, fromBase64, newCode, newId, open, seal, toBase64, withPassword } from "./crypto";
 import { snoozeKey } from "./wake";
 import { merge, same } from "./merge";
-import { openCopyPage, readOpenCopy, validRecord, type OpenCopy } from "./opencopy";
-import { SETTINGS_ID, type Category, type Data, type Mark, type Neuro, type PraiseMode, type Ring, type Shared, type ShopItem, type Snooze, type Task, type WithId } from "./types";
+import { checkCopy, kindNames, openCopyPage, readOpenCopy, type Checked, type OpenCopy } from "./opencopy";
+import { SETTINGS_ID, type Category, type Data, type Goal, type Mark, type Note, type Ring, type Shared, type ShopItem, type Snooze, type Task, type WithId } from "./types";
+
+/** Часы этого устройства */
+export const DEVICE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const knownZone = (z: string) => { try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; } };
+/** Пояс, по которому считаются дни и напоминания: общий из настроек, а пока его нет — этого устройства */
+export let TZ = DEVICE_TZ;
 
 type Bytes = Uint8Array<ArrayBuffer>;
 /**
@@ -13,14 +19,20 @@ type Bytes = Uint8Array<ArrayBuffer>;
  * Запись изменили после отправки — в sblob лежит серверная версия: с ней сверяемся, объединяя правки.
  */
 interface Row { id: string; rev: number; at: number; blob: Bytes; srev?: number; sblob?: Bytes }
-/** soft — длинная фраза, можно в две строки */
-export interface Notice { text: string; undo?: () => void; soft?: boolean }
+export interface Notice { text: string }
+/** Экраны, у которых есть подсказка */
+export const SCREENS = ["day", "goals", "backlog", "notes"] as const;
+export type Screen = (typeof SCREENS)[number];
+
 export interface Snapshot {
-  status: "loading" | "ready" | "failed" | "insecure";
+  status: "loading" | "ready" | "locked" | "failed" | "insecure";
   error: string;
   tasks: WithId<Task>[];
   cats: WithId<Category>[];
   shop: WithId<ShopItem>[];
+  goals: WithId<Goal>[];
+  /** Новые сверху */
+  notes: WithId<Note>[];
   /** дело → срабатывание → отметка */
   marks: Map<string, Map<string, WithId<Mark>>>;
   /** «дело срабатывание» → когда напомнить ещё раз */
@@ -33,16 +45,16 @@ export interface Snapshot {
   moving: { left: number } | null;
   /** Утреннее время, общее для устройств; null — ещё не меняли */
   morning: number | null;
-  /** Как часто хвалить после отметки. Хвалит Claude, поэтому без согласия на него — «выключена» */
-  praise: PraiseMode;
-  /** Включённые нейрофункции */
-  neuro: Neuro[];
-  /** Первое знакомство: здесь ещё ничего нет и приветствие не закрывали */
-  welcome: boolean;
+  /** Общий часовой пояс; null — ещё не выбран, каждое устройство живёт по своим часам */
+  zone: string | null;
+  /** Экраны с открытой подсказкой. У нового человека открыты все; дальше открывает и закрывает их только он сам */
+  hints: Screen[];
   /** Код только что создан при знакомстве, и человек ещё не подтвердил, что сохранил его */
   saveCode: boolean;
   /** Анонимная статистика (usage.ts) */
   stats: boolean;
+  /** Как человек назвал этот Memoreto; пусто — никак */
+  place: string;
   ring: Ring | null;
   /** Когда последний раз пришла проверка «Send test event» */
   ringTested: number;
@@ -54,14 +66,21 @@ export interface Snapshot {
 let db: IDBDatabase | undefined;
 let key: CryptoKey;
 let code = "";
+/**
+ * Заблокировано: вместо секрета в хранилище лежит код с этой пометкой. Часть от пароля стёрта, без неё ключ не получить.
+ * Рядом, в "lock", — запись, зашифрованная настоящим ключом: по ней проверяем введённый пароль.
+ */
+const LOCKED = ".locked";
+const lockedForm = (secret: string) => codeOf(secret) + LOCKED;
+const isLocked = (secret: string | undefined) => !!secret?.endsWith(LOCKED);
 let entries = new Map<string, Data>();
 /** Показано на экране, но ещё не записано */
 const pending = new Set<{ changes: [string, Data][] }>();
 let version = 0;
-let greeted = false;
+let hints: Screen[] = [];
 let saveCode = false;
 let queue: Promise<unknown> = Promise.resolve();
-let snap: Snapshot = { status: "loading", error: "", tasks: [], cats: [], shop: [], marks: new Map(), snoozes: new Map(), bell: null, sync: null, moving: null, morning: null, praise: "off", neuro: [], stats: true, welcome: false, saveCode: false, ring: null, ringTested: 0, version: 0, notice: null };
+let snap: Snapshot = { status: "loading", error: "", tasks: [], cats: [], shop: [], goals: [], notes: [], marks: new Map(), snoozes: new Map(), bell: null, sync: null, moving: null, morning: null, zone: null, stats: true, hints: [], saveCode: false, place: "", ring: null, ringTested: 0, version: 0, notice: null };
 const listeners = new Set<() => void>();
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("memoreto");
 
@@ -72,21 +91,22 @@ function emit(patch: Partial<Snapshot> = {}) {
   const tasks: WithId<Task>[] = [];
   const cats: WithId<Category>[] = [];
   const shop: WithId<ShopItem>[] = [];
+  const goals: WithId<Goal>[] = [];
+  const notes: WithId<Note>[] = [];
   const marks: Snapshot["marks"] = new Map();
   const snoozes: Snapshot["snoozes"] = new Map();
   let morning: number | null = null;
-  let praise: PraiseMode = "off";
-  let neuro: Neuro[] = [];
+  let zone: string | null = null;
   let stats = true;
-  let own = 0;
+  let place = "";
   let ring: Ring | null = null;
   for (const [id, data] of entries) {
-    // Выбор на экране приветствия его не закрывает
-    if (data.k !== "set") own++;
     if (data.k === "task") tasks.push({ ...data, id });
     else if (data.k === "cat") cats.push({ ...data, id });
     else if (data.k === "shop") shop.push({ ...data, id });
-    else if (data.k === "set") (morning = data.morning ?? null), (neuro = data.neuro ?? []), (praise = neuro.includes("praise") ? data.praise ?? "sometimes" : "off"), (stats = data.stats ?? true);
+    else if (data.k === "goal") goals.push({ ...data, id });
+    else if (data.k === "note") notes.push({ ...data, id });
+    else if (data.k === "set") (morning = data.morning ?? null), (stats = data.stats ?? true), (place = data.place ?? ""), (zone = data.zone && knownZone(data.zone) ? data.zone : null);
     else if (data.k === "ring") ring = data;
     else if (data.k === "snooze") {
       // С двух устройств может прийти по записи об одном и том же: показываем одну, снимаем все (copies)
@@ -99,7 +119,8 @@ function emit(patch: Partial<Snapshot> = {}) {
     }
   }
   const byAge = (a: { created: number; id: string }, b: { created: number; id: string }) => a.created - b.created || a.id.localeCompare(b.id);
-  snap = { ...snap, tasks: tasks.sort(byPlace), cats: cats.sort(byAge), shop: shop.sort(byAge), marks, snoozes, morning, praise, neuro, stats, welcome: !own && !greeted, saveCode, ring, version, ...patch };
+  snap = { ...snap, tasks: tasks.sort(byPlace), cats: cats.sort(byAge), shop: shop.sort(byAge), goals: goals.sort(byPlace), notes: notes.sort((a, b) => byAge(b, a)), marks, snoozes, morning, zone, stats, hints, saveCode, place, ring, version, ...patch };
+  TZ = zone ?? DEVICE_TZ;
   listeners.forEach((fn) => fn());
 }
 
@@ -135,12 +156,24 @@ async function load() {
   const said = (await result(meta.get("lang"))) as Lang | undefined;
   const speak = said ?? (saved ? "ru" : detect());
   if (!said) meta.put(speak, "lang");
-  greeted = !!(await result(meta.get("greeted")));
+  const shown = (await result(meta.get("hints"))) as Screen[] | undefined;
+  // Отметка прежних версий: приветствие закрыли
+  const met = (await result(meta.get("greeted"))) as boolean | undefined;
   saveCode = !!(await result(meta.get("saveCode")));
   const rows = (await result(tx.objectStore("records").getAll())) as Row[];
+  // Новый человек тот, у кого здесь ещё ничего нет, кроме, может быть, настроек. Запоминаем: первое дело подсказки не закрывает
+  hints = shown ?? (met ?? rows.some((r) => r.id !== SETTINGS_ID) ? [] : [...SCREENS]);
+  if (!shown) meta.put(hints, "hints");
   await finished;
   code = saved ?? fresh;
   if (speak !== lang) useLang(speak);
+  if (isLocked(code)) {
+    // Фоновая часть живёт дольше страницы: расшифрованное и ключ забываем и там
+    key = undefined!;
+    entries = new Map();
+    version++;
+    return;
+  }
   key = await dataKey(code);
   const list = await Promise.all(rows.map(async (r) => [r.id, await open<Data>(key, r.id, r.rev, r.blob)] as const));
   entries = new Map(list);
@@ -181,16 +214,90 @@ export async function start() {
       return emit({ status: "failed", error: `${step} — ${describe(e)}` });
     }
   }
-  emit({ status: "ready" });
+  emit({ status: isLocked(code) ? "locked" : "ready" });
 }
 
-channel?.addEventListener("message", () => {
+/** Блокировку включили или сняли в другой вкладке. Странице проще всего открыться заново: в памяти ничего не останется */
+let onLockChange: (() => void) | undefined;
+export const watchLock = (fn: () => void) => void (onLockChange = fn);
+/** Перед блокировкой: дописать то, что сейчас правят */
+const leaveField = () => { if (typeof document !== "undefined") (document.activeElement as HTMLElement | null)?.blur?.(); };
+
+/** Свериться с хранилищем: так ли здесь заблокировано, как там */
+export async function checkLock() {
+  if (snap.status !== "ready" && snap.status !== "locked") return;
+  const was = isLocked(code);
+  if (isLocked(await getLocal<string>("code")) === was) return;
+  if (!was) leaveField();
+  queue = queue.then(async () => {
+    if (onLockChange) return onLockChange();
+    await load();
+    emit({ status: isLocked(code) ? "locked" : "ready" });
+  }).catch(fail);
+  await queue;
+}
+
+channel?.addEventListener("message", () => void (async () => {
+  await checkLock();
   if (snap.status !== "ready") return;
   queue = queue.then(async () => {
+    // Заблокировали только что: о блокировке придёт своё сообщение
+    if (isLocked(await getLocal<string>("code"))) return;
     await load();
     emit();
   }).catch(fail);
-});
+  await queue;
+})().catch(fail));
+
+/** Убрать ключ с устройства. Неотправленное остаётся в хранилище зашифрованным и уйдёт после разблокировки */
+export async function lock(): Promise<void> {
+  leaveField();
+  const job = queue.then(async () => {
+    for (;;) {
+      await reloadIfStale();
+      if (!hasPassword()) return;
+      const probe = await seal(key, "lock", 1, { k: "gone" });
+      const tx = db!.transaction("meta", "readwrite");
+      const finished = done(tx);
+      const meta = tx.objectStore("meta");
+      const saved = (await result(meta.get("code"))) as string | undefined;
+      const same = saved === code;
+      if (same) {
+        meta.put(lockedForm(code), "code");
+        meta.put(probe, "lock");
+      }
+      await finished;
+      if (same || isLocked(saved)) break;
+    }
+    channel?.postMessage(0);
+  });
+  queue = job.catch(() => {});
+  return job;
+}
+
+/** Вернуть ключ по паролю. Сеть не нужна. false — пароль не тот */
+export async function unlock(password: string): Promise<boolean> {
+  const saved = await getLocal<string>("code");
+  // Уже открыли в другой вкладке
+  if (!isLocked(saved)) return true;
+  const secret = await withPassword(codeOf(saved!), password);
+  const probe = await getLocal<Bytes>("lock");
+  try {
+    await open(await dataKey(secret), "lock", 1, probe!);
+  } catch {
+    return false;
+  }
+  const tx = db!.transaction("meta", "readwrite");
+  const finished = done(tx);
+  const meta = tx.objectStore("meta");
+  if ((await result(meta.get("code"))) === saved) {
+    meta.put(secret, "code");
+    meta.delete("lock");
+  }
+  await finished;
+  channel?.postMessage(0);
+  return true;
+}
 
 function fail(e: unknown) {
   console.error(e);
@@ -213,7 +320,8 @@ async function putRows(rows: Row[], seen: Map<string, Row>, meta: Record<string,
   const st = tx.objectStore("records");
   const saved = (await result(tx.objectStore("meta").get("code"))) as string | undefined;
   const now = await Promise.all(rows.map((r) => result(st.get(r.id)) as Promise<Row | undefined>));
-  const clash = saved !== code || now.some((r, i) => r?.rev !== seen.get(rows[i].id)?.rev || r?.srev !== seen.get(rows[i].id)?.srev);
+  // Заблокировали в другой вкладке — ключ записей прежний: последнюю правку дописываем
+  const clash = (saved !== code && saved !== lockedForm(code)) || now.some((r, i) => r?.rev !== seen.get(rows[i].id)?.rev || r?.srev !== seen.get(rows[i].id)?.srev);
   if (!clash) {
     for (const r of rows) st.put(r);
     for (const [k, v] of Object.entries(meta)) v === undefined ? tx.objectStore("meta").delete(k) : tx.objectStore("meta").put(v, k);
@@ -224,7 +332,8 @@ async function putRows(rows: Row[], seen: Map<string, Row>, meta: Record<string,
 
 /** Другая вкладка сменила код: наш ключ больше не подходит */
 async function reloadIfStale() {
-  if ((await getLocal<string>("code")) !== code) await load();
+  const saved = await getLocal<string>("code");
+  if (saved !== code && saved !== lockedForm(code)) await load();
 }
 export const ensureCode = () => (queue = queue.then(reloadIfStale).catch(fail)) as Promise<void>;
 
@@ -248,13 +357,13 @@ let afterWrite = () => {};
 export const onWrite = (fn: () => void) => void (afterWrite = fn);
 
 /** Записать изменения: экран обновляется сразу, шифрование и запись — следом, по очереди */
-export function write(changes: [string, Data][], notice: Notice | null = null) {
+export function write(changes: [string, Data][]) {
   const at = Date.now();
   const batch = { changes };
   pending.add(batch);
   for (const [id, data] of changes) entries.set(id, data);
   version++;
-  emit({ notice });
+  emit({ notice: null });
   queue = queue
     .then(() => commit(changes, at))
     .then(() => {
@@ -274,6 +383,15 @@ export function saveShared(patch: Omit<Shared, "k">) {
   const old = entries.get(SETTINGS_ID);
   return write([[SETTINGS_ID, { ...(old?.k === "set" && old), k: "set", ...patch }]]);
 }
+
+/** Просим браузер не стирать дела сам. Окон нет; Firefox вместо ответа спрашивает человека, а по времени и так не стирает — его не просим */
+export function keepStorage() {
+  const st = navigator.storage;
+  if (!st?.persist || /Firefox\//.test(navigator.userAgent)) return;
+  void st.persisted().then((yes) => yes || st.persist()).catch(() => {});
+}
+
+export const setPlace = (name: string) => saveShared({ place: name.trim() || undefined });
 
 /** Все записи об одном и том же срабатывании: отметки и «отложить» могли поставить с двух устройств */
 export const copies = (k: "mark" | "snooze", task: string, slot?: string): string[] =>
@@ -311,10 +429,15 @@ export const currentAuth = () => authToken(code);
 /** Дождаться, пока всё показанное на экране будет записано */
 export const flushed = () => queue;
 
+/** Столько байт отправляем за раз; хотя бы одну запись — всегда */
+const PUSH_BYTES = 1_000_000;
+
 /** Что ещё не ушло на сервер */
 export async function unsent(limit: number): Promise<Outgoing[]> {
   await queue;
+  let size = 0;
   return [...(await rowsOf()).values()].filter((r) => r.srev !== r.rev).slice(0, limit)
+    .filter((r, i) => (size += r.blob.length) <= PUSH_BYTES || !i)
     .map((r) => ({ id: r.id, base: r.srev ?? 0, rev: r.rev, at: r.at, blob: toBase64(r.blob) }));
 }
 
@@ -411,6 +534,11 @@ export function switchCode(next: string, state: SyncState, skip: string[] = []):
       const tx = db!.transaction(["records", "meta"], "readwrite");
       const finished = done(tx);
       const st = tx.objectStore("records");
+      // Пока меняли код, нажали «Заблокировать»: новый секрет не записываем, иначе он отменил бы блокировку
+      if (isLocked((await result(tx.objectStore("meta").get("code"))) as string | undefined)) {
+        await finished;
+        throw new Error(t.lock.title);
+      }
       const now = (await result(st.getAll())) as Row[];
       const clash = now.length !== seen.size || now.some((r) => seen.get(r.id)?.rev !== r.rev);
       if (!clash) {
@@ -433,7 +561,7 @@ export function switchCode(next: string, state: SyncState, skip: string[] = []):
 export const setBell = (bell: Snapshot["bell"]) => emit({ bell });
 export const setNotice = (notice: Notice | null) => emit({ notice });
 
-/** Как записи выглядят сейчас — чтобы изменение можно было отменить */
+/** Как записи выглядят сейчас */
 export const before = (ids: string[]): [string, Data][] => ids.map((id) => [id, entries.get(id) ?? { k: "gone" }]);
 
 /** Настройки этого устройства: в резервную копию и на другие устройства не попадают */
@@ -446,11 +574,12 @@ export async function setLocal(name: string, value: unknown) {
   await finished;
 }
 
-/** Приветствие прочитано */
-export async function closeWelcome() {
-  greeted = true;
+/** Открыть или закрыть подсказку экрана */
+export async function setHint(screen: Screen, show: boolean) {
+  hints = hints.filter((x) => x !== screen);
+  if (show) hints.push(screen);
   emit();
-  await setLocal("greeted", true);
+  await setLocal("hints", hints);
   channel?.postMessage(0);
 }
 
@@ -470,23 +599,35 @@ export async function setLang(next: Lang) {
   channel?.postMessage(0);
 }
 
-export const accessCode = () => formatCode(code);
+export const accessCode = () => formatCode(codeOf(code));
+/** Код вместе с частью от пароля: по нему узнаём, к тому ли подключаемся */
+export const currentSecret = () => code;
+export const hasPassword = () => code.includes(".") && !isLocked(code);
+export const lockedNow = async () => isLocked(await getLocal<string>("code"));
 
 /** Резервная копия: страница, которую прочитает любой. Без кода синхронизации, секретов кольца и следов удалённого. */
 export async function makeBackup(): Promise<string> {
   await queue;
   const at = await rowsOf();
   const records = [...entries].filter(([, d]) => d.k !== "gone" && d.k !== "ring").map(([id, data]) => ({ id, at: at.get(id)?.at ?? Date.now(), data }));
-  const copy: OpenCopy = { app: "memoreto", open: 1, made: new Date().toISOString(), records };
-  return openCopyPage(snap, copy, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const copy: OpenCopy = { app: "memoreto", open: 1, made: new Date().toISOString(), names: kindNames(), records };
+  return openCopyPage(snap, copy, TZ);
 }
 
 export class BackupError extends Error {}
 
-/** Восстановить из резервной копии. Сначала проверяем её целиком, и только потом пишем. Код синхронизации берём новый: прежнего в ней нет. */
-export async function restoreBackup(text: string): Promise<number> {
+/** Что восстановится из файла: показываем до того, как заменить нынешние записи */
+export function readBackup(text: string): Checked {
   const copy = readOpenCopy(text);
-  if (!copy?.records.every(validRecord)) throw new BackupError(t.settings.notBackup);
+  if (!copy) throw new BackupError(t.settings.notBackup);
+  if (copy.open > 1) throw new BackupError(t.settings.newerCopy);
+  const checked = checkCopy(copy);
+  if (copy.records.length && !checked.records.length) throw new BackupError(t.settings.allBroken);
+  return checked;
+}
+
+/** Восстановить проверенную копию. Код синхронизации берём новый: прежнего в ней нет. */
+export async function restoreBackup(copy: Checked): Promise<number> {
   const next = newCode();
   const nextKey = await dataKey(next);
   return replaceAll(next, await Promise.all(copy.records.map(async ({ id, at, data }) => ({ id, rev: 1, at, blob: await seal(nextKey, id, 1, data) }))));
@@ -502,6 +643,7 @@ async function replaceAll(next: string, rows: Row[]): Promise<number> {
   tx.objectStore("meta").put(next, "code");
   // Код мог стать другим: синхронизацию после восстановления включают заново
   tx.objectStore("meta").delete("sync");
+  tx.objectStore("meta").delete("brought");
   tx.objectStore("meta").delete("saveCode");
   await finished;
   await load();

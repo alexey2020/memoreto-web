@@ -36,10 +36,10 @@ export async function readLetter(form: FormData): Promise<Letter | null> {
 }
 
 /** Без разметки: текст человека показываем как есть */
-export const letterText = (l: Letter) => `💬 Отзыв из веб-версии\n\n${l.text || "(без текста, только скриншоты)"}\n\n${l.contact ? `Как связаться: ${l.contact}` : "Контакт не оставили."}\n${l.about}`;
+export const letterText = (l: Letter, test = false) => `${test ? "🧪 Отзыв с тестовой версии" : "💬 Отзыв из веб-версии"}\n\n${l.text || "(без текста, только скриншоты)"}\n\n${l.contact ? `Как связаться: ${l.contact}` : "Контакт не оставили."}\n${l.about}`;
 
 /** text — дошёл ли текст, shots — дошли ли скриншоты */
-export async function deliver(token: string, chat: string, l: Letter): Promise<{ text: boolean; shots: boolean }> {
+export async function deliver(token: string, chat: string, l: Letter, test = false): Promise<{ text: boolean; shots: boolean }> {
   const call = async (method: string, fields: Record<string, string | Blob>) => {
     const body = new FormData();
     body.set("chat_id", chat);
@@ -54,7 +54,7 @@ export async function deliver(token: string, chat: string, l: Letter): Promise<{
     }
     return false;
   };
-  if (!(await call("sendMessage", { text: letterText(l), link_preview_options: '{"is_disabled":true}' }))) return { text: false, shots: false };
+  if (!(await call("sendMessage", { text: letterText(l, test), link_preview_options: '{"is_disabled":true}' }))) return { text: false, shots: false };
   if (!l.shots.length) return { text: true, shots: true };
   if (l.shots.length === 1) return { text: true, shots: await call("sendPhoto", { photo: l.shots[0] }) };
   return {

@@ -21,7 +21,7 @@ describe("счётчик функций: сервер", () => {
     await post({ f: "backlog", week: true, month: true, device: "СЕКРЕТ" });
     await post({ f: "backlog", week: true, month: true });
     for (const f of ["СЕКРЕТ", "constructor", 5, undefined]) expect((await post({ f, week: true })).status).toBe(400);
-    expect((await post({ f: "shop", week: true }, "https://evil.example")).status).toBe(403);
+    expect((await post({ f: "notes", week: true }, "https://evil.example")).status).toBe(403);
     expect([...sums]).toEqual([["f backlog w 2026-12-28", 2], ["f backlog m 2026-12", 2]]);
     vi.setSystemTime(Date.parse("2027-01-01T12:00Z"));
     await post({ f: "backlog", week: false, month: true });
@@ -66,24 +66,26 @@ describe("счётчик функций: устройство", () => {
     await open();
   });
 
-  it("пока на экране приветствие, не уходит ничего; выключатели его не закрывают", async () => {
+  it("пока открыта первая подсказка, не уходит ничего; ни выключатели, ни первое дело её не закрывают", async () => {
     await usage.setStats(false);
     await usage.setStats(true);
+    await act.addTask("А", { type: "once", date: "2026-12-20", allDay: true });
     await settle();
-    expect(s().welcome).toBe(true);
+    expect(s().hints).toContain("day");
     expect(sent).toEqual([]);
-    await store.closeWelcome();
+    await store.setHint("day", false);
     await settle();
     expect(sent).toEqual([{ url: "/api/visit", body: { week: true, month: true } }]);
   });
   it("каждая функция — отдельно и один раз, без текста дела; после перезагрузки не повторяется", async () => {
+    await store.setHint("day", false);
     await act.addTasks([{ title: "СЕКРЕТ", rule: backlog }, { title: "Б", rule: { type: "daily", every: 1, times: ["09:00"] } }]);
     await act.editTask(s().tasks[0], { est: 15 });
-    await act.addShop(["Молоко"]);
+    await act.addNote("СЕКРЕТ");
     await settle();
-    expect(names().sort()).toEqual(["backlog", "estimate", "many", "repeat", "shop"]);
+    expect(names().sort()).toEqual(["backlog", "estimate", "many", "notes", "repeat"]);
     for (const x of sent) expect(Object.keys(x.body).filter((k) => !["f", "week", "month"].includes(k))).toEqual([]);
-    expect(JSON.stringify([...sums])).not.toMatch(/СЕКРЕТ|Молоко/);
+    expect(JSON.stringify([...sums])).not.toMatch(/СЕКРЕТ/);
     const n = sent.length;
     await open();
     await act.addTask("В", backlog);
@@ -92,6 +94,7 @@ describe("счётчик функций: устройство", () => {
   });
   it("отметка считается за функции дела; выключили — не уходит ничего, даже посещение", async () => {
     await usage.setStats(false);
+    await store.setHint("day", false);
     await act.addTask("А", backlog);
     await act.toggle({ task: s().tasks[0], slot: "1" });
     await settle();
@@ -104,6 +107,7 @@ describe("счётчик функций: устройство", () => {
     expect(sent[0].url).toBe("/api/visit");
   });
   it("без сети не теряется: посчитается в следующий раз", async () => {
+    await store.setHint("day", false);
     online = false;
     await act.addTask("А", backlog);
     await settle();
@@ -113,7 +117,7 @@ describe("счётчик функций: устройство", () => {
     expect(names()).toEqual(["backlog"]);
   });
   it("все функции известны серверу", () => {
-    const all: Record<import("../src/core/usage").Feature, 1> = { backlog: 1, week: 1, repeat: 1, nag: 1, estimate: 1, many: 1, shop: 1, cats: 1, praise: 1, neuro: 1, parse: 1, bell: 1, sync: 1, ring: 1, import: 1 };
+    const all: Record<import("../src/core/usage").Feature, 1> = { backlog: 1, week: 1, repeat: 1, nag: 1, estimate: 1, many: 1, notes: 1, cats: 1, bell: 1, sync: 1, ring: 1, import: 1, goals: 1 };
     expect(Object.keys(all).sort()).toEqual([...FEATURES].sort());
   });
 });

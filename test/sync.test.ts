@@ -111,19 +111,25 @@ beforeEach(() => { links.clear(); spaces.clear(); bells.clear(); traffic.length 
 
 async function device() {
   vi.resetModules();
-  vi.stubGlobal("indexedDB", new IDBFactory());
+  const idb = new IDBFactory();
+  vi.stubGlobal("indexedDB", idb);
   const store = await import("../src/core/store");
   const act = await import("../src/core/actions");
   const sync = await import("../src/core/sync");
+  const { moveShop } = await import("../src/core/shopnote");
   await store.start();
   expect(store.getSnapshot().status).toBe("ready");
   const s = () => store.getSnapshot();
   return {
-    store, act, sync, s,
+    store, act, sync, s, moveShop,
+    shop: (...titles: string[]) => store.write(titles.map((title, i): [string, Data] => [act.newId(), { k: "shop", title, bought: title.startsWith("!"), created: i }])),
+    notes: () => s().notes.map((n) => n.text),
     add: (title: string) => act.addTask(title, { type: "once", backlog: true }),
     task: (title: string) => s().tasks.find((t) => t.title === title)!,
     titles: () => s().tasks.map((t) => t.title).sort(),
     go: async () => { await sync.syncNow(); },
+    /** Открыть страницу заново */
+    reopen: async () => { vi.stubGlobal("indexedDB", idb); await store.start(); },
   };
 }
 async function pair() {
@@ -216,6 +222,55 @@ describe("два устройства", () => {
     const c = await device();
     await c.sync.joinSync(a.store.accessCode());
     expect(c.titles()).toEqual(["Сыр", "Хлеб"]);
+  });
+
+  it("пароль: с одним кодом не пустит, с паролем подключит; пароль не уходит на сервер; убрать — снова хватает кода", async () => {
+    const [a, b] = await pair();
+    await a.sync.changeCode("длинный пароль");
+    expect(a.store.hasPassword()).toBe(true);
+    const code = a.store.accessCode();
+    await b.go();
+    expect(b.s().sync).toMatchObject({ on: false });
+    await expect((await device()).sync.joinSync(code)).rejects.toThrow("ничего нет");
+    await expect((await device()).sync.joinSync(code, "неверный пароль")).rejects.toThrow("по этому коду и паролю ничего нет");
+    await b.sync.joinSync(code, "длинный пароль");
+    expect(b.titles()).toEqual(["Хлеб"]);
+    expect(b.store.hasPassword()).toBe(true);
+    await b.add("Сыр");
+    await b.go();
+    await a.go();
+    expect(a.titles()).toEqual(["Сыр", "Хлеб"]);
+    const rows = (x: { db: InstanceType<typeof DatabaseSync> }) => { try { return x.db.prepare("SELECT * FROM records").all(); } catch { return []; } };
+    const all = traffic.join("\n") + JSON.stringify([...spaces.values()].map((x) => [[...x.kv], rows(x)]));
+    expect(all).not.toContain("длинный пароль");
+    expect(all).not.toContain(code.replaceAll("-", ""));
+    await a.sync.changeCode("");
+    expect(a.store.hasPassword()).toBe(false);
+    const c = await device();
+    await c.sync.joinSync(a.store.accessCode());
+    expect(c.titles()).toEqual(["Сыр", "Хлеб"]);
+  });
+
+  it("заблокировано: обмена нет и синхронизация не слетает, неотправленное уходит после разблокировки", async () => {
+    const [a, b] = await pair();
+    await a.sync.changeCode("длинный пароль");
+    await b.sync.joinSync(a.store.accessCode(), "длинный пароль");
+    online = false;
+    await a.add("Сыр");
+    await a.store.lock();
+    online = true;
+    await a.reopen();
+    expect(a.s().status).toBe("locked");
+    expect(a.titles()).toEqual([]);
+    traffic.length = 0;
+    await a.go();
+    expect(traffic).toEqual([]);
+    expect(await a.store.unlock("неверный пароль")).toBe(false);
+    expect(await a.store.unlock("длинный пароль")).toBe(true);
+    await a.reopen();
+    await a.go(); await b.go();
+    expect(a.s().sync).toMatchObject({ on: true, state: "ok" });
+    expect(b.titles()).toEqual(["Сыр", "Хлеб"]);
   });
 
   it("отключили устройство и снова ввели код — удалённое за это время не воскресает", async () => {
@@ -320,6 +375,65 @@ describe("два устройства", () => {
   }, 30_000);
 });
 
+describe("одинаковые категории при вводе кода", () => {
+  const cat = async (d: Awaited<ReturnType<typeof device>>, name: string, color: string, task?: string) => {
+    const id = d.act.newId();
+    await d.act.saveCategory(id, name, color);
+    if (task) await d.act.addTask(task, { type: "once", backlog: true }, id);
+    return id;
+  };
+  const view = (d: Awaited<ReturnType<typeof device>>) => d.s().tasks.map((x) => `${x.title}: ${d.s().cats.find((c) => c.id === x.cat)?.name} ${d.s().cats.find((c) => c.id === x.cat)?.color}`).sort();
+  const joined = ["Дом там: Дом #111", "Дом тут: Дом #111", "Иное: дом #333", "Своё: Хобби #444"];
+  async function two() {
+    const a = await device();
+    await cat(a, "Дом", "#111", "Дом там");
+    await a.sync.enableSync();
+    const c = await device();
+    await cat(c, "Дом", "#222", "Дом тут");
+    await cat(c, "дом", "#333", "Иное");
+    await cat(c, "Хобби", "#444", "Своё");
+    return [a, c] as const;
+  }
+
+  it("дела переходят в категорию тех, к кому подключились; другое название остаётся", async () => {
+    const [a, c] = await two();
+    await c.sync.joinSync(a.store.accessCode());
+    await a.go();
+    for (const d of [a, c]) { expect(view(d)).toEqual(joined); expect(d.s().cats).toHaveLength(3); }
+    // Только в момент подключения: заведённая потом остаётся сама по себе
+    await cat(c, "Дом", "#555");
+    await c.go(); await a.go(); await c.go();
+    expect(a.s().cats).toHaveLength(4);
+  });
+
+  it("связь оборвалась сразу после ввода кода — объединятся при следующем обмене", async () => {
+    const [a, c] = await two();
+    const real = fetch;
+    let n = 0;
+    vi.stubGlobal("fetch", (...x: Parameters<typeof fetch>) => (++n > 1 ? Promise.reject(new TypeError("нет сети")) : real(...x)));
+    await c.sync.joinSync(a.store.accessCode()).catch(() => {});
+    expect(c.s().cats).toHaveLength(3);
+    vi.stubGlobal("fetch", real);
+    await c.go(); await a.go();
+    for (const d of [a, c]) expect(view(d)).toEqual(joined);
+  });
+
+  it("общие категории, одинаковые ещё до подключения, не трогаем", async () => {
+    const a = await device();
+    await cat(a, "Дом", "#111", "Раз");
+    await cat(a, "Дом", "#222", "Два");
+    await a.sync.enableSync();
+    const b = await device();
+    await b.sync.joinSync(a.store.accessCode());
+    await b.sync.leaveSync();
+    // Код сменили: для вернувшегося устройства он чужой, но категории на нём те же самые
+    await a.sync.changeCode();
+    await b.sync.joinSync(a.store.accessCode());
+    await a.go();
+    for (const d of [a, b]) expect(view(d)).toEqual(["Два: Дом #222", "Раз: Дом #111"]);
+  });
+});
+
 describe("кольцо", () => {
   const say = (url: string, text: string, delivery: string, h: Record<string, string> = {}) => {
     const body = new FormData();
@@ -399,6 +513,15 @@ describe("кольцо", () => {
     await b.go();
     expect(b.titles()).toEqual(["Молоко", "Хлеб"]);
   });
+  it("пароль задали: ссылка прежняя, записи приходят", async () => {
+    const { b, url } = await ringed();
+    const old = b.s().ring!;
+    await b.sync.changeCode("длинный пароль");
+    expect(b.s().ring!.link).toBe(old.link);
+    expect((await say(url, "молоко", "d6")).status).toBe(200);
+    await b.go();
+    expect(b.titles()).toEqual(["Молоко", "Хлеб"]);
+  });
   it("больше 30 записей в час и чужая ссылка — отказ", async () => {
     const { url } = await ringed();
     const codes: number[] = [];
@@ -419,7 +542,7 @@ describe("хранилище", () => {
     expect((await call(ok, { since: 0, push: [] })).status).toBe(404);
     expect((await call(ok, { since: 0, push: [], create: true })).status).toBe(200);
     expect((await call(ok, { since: 0, push: [{ ...rec, blob: "<script>" }] })).status).toBe(400);
-    expect((await call(ok, { since: 0, push: [{ ...rec, blob: "A".repeat(30_000) }] })).status).toBe(400);
+    expect((await call(ok, { since: 0, push: [{ ...rec, blob: "A".repeat(420_004) }] })).status).toBe(400);
     expect((await (await call(ok, { since: 0, push: [rec] })).json())).toMatchObject({ accepted: [rec.id], seq: 1 });
     // Старую версию поверх новой не записать
     expect((await (await call(ok, { since: 1, push: [{ ...rec, blob: "BBBB" }] })).json())).toMatchObject({ accepted: [] });
@@ -485,5 +608,105 @@ describe("порядок дел", () => {
       expect(order(d)).toBe("ВАБХлеб");
       expect(d.s().tasks[0].est).toBe(30);
     }
+  });
+});
+
+describe("покупки складываются в заметку", () => {
+  it("неотмеченные — по одной на строке, один раз; записи остаются в данных", async () => {
+    const a = await device();
+    await a.shop("Молоко", "!Сыр", "Хлеб");
+    a.moveShop(0);
+    expect(a.notes()).toEqual(["Покупки\nМолоко\nХлеб"]);
+    expect(a.s().shop.map((x) => [x.title, !!x.moved])).toEqual([["Молоко", true], ["!Сыр", false], ["Хлеб", true]]);
+    // Человек правит и удаляет заметку сам: заново она не появляется
+    await a.act.editNote(a.s().notes[0], "Покупки\nХлеб");
+    a.moveShop(0);
+    expect(a.notes()).toEqual(["Покупки\nХлеб"]);
+    await a.act.removeNote(a.s().notes[0]);
+    a.moveShop(0);
+    expect(a.notes()).toEqual([]);
+    // А новая покупка, например из старой копии, приходит в неё снова
+    await a.shop("Чай");
+    a.moveShop(0);
+    expect(a.notes()).toEqual(["Покупки\nЧай"]);
+  });
+  it("нет покупок или все отмечены — нет и заметки", async () => {
+    const a = await device();
+    await a.shop("!Сыр");
+    a.moveShop(0);
+    expect(a.notes()).toEqual([]);
+  });
+  it("с синхронизацией ждёт свежего обмена; два устройства не задваивают", async () => {
+    const [a, b] = await pair();
+    await a.shop("Молоко", "Хлеб");
+    await a.go(); await b.go();
+    a.moveShop(Date.now() + 60_000);
+    expect(a.notes()).toEqual([]);
+    a.moveShop(0); b.moveShop(0);
+    await a.go(); await b.go(); await a.go();
+    a.moveShop(0); b.moveShop(0);
+    expect([a.notes(), b.notes()]).toEqual([["Покупки\nМолоко\nХлеб"], ["Покупки\nМолоко\nХлеб"]]);
+    // Устройство на прежней версии добавило покупку и переписало старую запись без пометки
+    const milk = b.s().shop.find((x) => x.title === "Молоко")!;
+    await b.store.write([[milk.id, { k: "shop", title: "Молоко", bought: false, created: milk.created }]]);
+    await b.shop("Чай");
+    await b.go(); await a.go();
+    a.moveShop(0);
+    expect(a.notes()).toEqual(["Покупки\nМолоко\nХлеб\nЧай"]);
+  });
+  it("не помещается в одну заметку — продолжает в следующей, ничего не теряя", async () => {
+    const a = await device();
+    const titles = Array.from({ length: 120 }, (_, i) => `${i} ${"я".repeat(990)}`);
+    await a.shop(...titles);
+    for (let i = 0; i < 6; i++) a.moveShop(0);
+    expect(a.notes().flatMap((x) => x.split("\n")).filter((x) => x !== "Покупки").sort()).toEqual([...titles].sort());
+    expect(Math.max(...a.notes().map((x) => x.length))).toBeLessThanOrEqual(50_000);
+  });
+});
+
+describe("заметки", () => {
+  it("текст доходит знак в знак, правится и удаляется", async () => {
+    const [a, b] = await pair();
+    const code = "\n\tif (x) {\n\t  return \"a\\n\";   \n}\n\n  // конец  \n";
+    await a.act.addNote(code);
+    await a.go(); await b.go();
+    expect(b.s().notes.map((n) => n.text)).toEqual([code]);
+    await b.act.editNote(b.s().notes[0], `${code}ещё `);
+    await b.go(); await a.go();
+    expect(a.s().notes[0].text).toBe(`${code}ещё `);
+    void a.act.removeNote(a.s().notes[0]);
+    expect(a.s().notes).toEqual([]);
+    await a.go(); await b.go();
+    expect(b.s().notes).toEqual([]);
+  });
+
+  it("самые длинные заметки проходят, даже когда их много, и приходят на новое устройство", async () => {
+    const { MAX_NOTE } = await import("../src/core/types");
+    const a = await device();
+    // Худшие случаи: служебный знак занимает в записи шесть байт, иероглиф — три
+    const texts = ["\u001b".repeat(MAX_NOTE), "漢".repeat(MAX_NOTE), ...Array.from({ length: 22 }, (_, i) => String(i % 10).repeat(MAX_NOTE) + i), "я".repeat(MAX_NOTE)].map((x) => x.slice(0, MAX_NOTE));
+    for (const x of texts) await a.act.addNote(x);
+    await a.add("Хлеб");
+    await a.sync.enableSync();
+    expect(a.s().sync).toMatchObject({ on: true, state: "ok" });
+    expect(await a.store.unsentCount()).toBe(0);
+    for (const x of traffic) expect(x.length).toBeLessThan(3_000_000);
+    const b = await device();
+    await b.sync.joinSync(a.store.accessCode());
+    expect(b.s().notes.map((n) => n.text).sort()).toEqual([...texts].sort());
+    expect(b.titles()).toEqual(["Хлеб"]);
+    await b.sync.changeCode();
+    expect(await b.store.unsentCount()).toBe(0);
+    expect(b.s().notes).toHaveLength(texts.length);
+  }, 60_000);
+
+  it("заметка читается в открытой копии и восстанавливается из неё", async () => {
+    const a = await device();
+    await a.act.addNote("<b>\n  код");
+    const html = await a.store.makeBackup();
+    expect(html).toContain("<p>&#60;b&#62;\n  код</p>");
+    const b = await device();
+    await b.store.restoreBackup(b.store.readBackup(html));
+    expect(b.s().notes[0].text).toBe("<b>\n  код");
   });
 });

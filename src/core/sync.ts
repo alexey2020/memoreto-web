@@ -3,10 +3,10 @@
  * На сервер уходит только шифротекст; правки объединяет устройство (merge.ts).
  */
 import { t } from "./lang";
-import { newCode, readCode, authToken } from "./crypto";
-import { accessCode, currentAuth, ensureCode, forgetServer, getLocal, getSnapshot, onWrite, receive, setLocal, setMoving, setSync, setTested, subscribe, switchCode, unsent, unsentCount, type Incoming, type SyncState } from "./store";
+import { newCode, readCode, authToken, withPassword } from "./crypto";
+import { accessCode, askToSaveCode, currentAuth, currentSecret, ensureCode, forgetServer, getLocal, getSnapshot, lockedNow, onWrite, receive, setLocal, setMoving, setSync, setTested, subscribe, switchCode, type Incoming, type SyncState, TZ, unsent, unsentCount, write } from "./store";
 import { renewKeys, takeMail, type Mail } from "./ring";
-import { RING_ID, SETTINGS_ID } from "./types";
+import { RING_CAT, RING_ID, SETTINGS_ID, type Data } from "./types";
 import { wakeTimes } from "./wake";
 
 interface Reply { created: boolean; made: number; accepted: string[]; changes: Incoming[]; seq: number; more: boolean; bells: number; mail?: Mail[]; tested?: number }
@@ -48,6 +48,7 @@ export const onBellReset = (fn: () => void) => void (afterReset = fn);
 
 async function stop(note = "") {
   await forgetServer({ on: false, seq: 0, at: 0, times: "", made: 0, note });
+  await setLocal(BROUGHT, undefined);
   setSync({ on: false, state: "ok", at: 0, error: note });
   await silentBell();
 }
@@ -68,23 +69,45 @@ function settled() {
   hide = setTimeout(() => setMoving(null), Math.max(0, since + SHOW_MS - Date.now()));
 }
 
+/**
+ * Категории, с которыми это устройство пришло по коду. Есть у других такая же по названию — дела переходят в неё, своя исчезает.
+ * Список лежит в хранилище до конца первого полного обмена: связь могла оборваться посередине.
+ */
+const BROUGHT = "brought";
+async function joinCats(brought: string[]): Promise<boolean> {
+  const { cats, tasks } = getSnapshot();
+  const changes: [string, Data][] = [];
+  for (const id of brought) {
+    const mine = cats.find((c) => c.id === id);
+    const theirs = cats.find((c) => c.name === mine?.name && !brought.includes(c.id));
+    if (!theirs) continue;
+    for (const { id: n, ...task } of tasks) if (task.cat === id) changes.push([n, { ...task, cat: theirs.id }]);
+    changes.push([id, { k: "gone" }]);
+  }
+  if (changes.length) await write(changes);
+  return changes.length > 0;
+}
+
 /** Полный обмен. Вызывать только внутри alone. */
 const pass = () => run().finally(settled);
 
 async function run(): Promise<void> {
   await ensureCode();
+  // Без ключа обмениваться нечем, а с чужим пропуском сервер ответил бы, что хранилища нет
+  if (await lockedNow()) return;
   let state = await getLocal<SyncState>("sync");
   if (!state?.on) return;
   const auth = await currentAuth();
   let bells = 0;
   let ack: string[] = [];
+  let brought = await getLocal<string[]>(BROUGHT);
   for (let n = 0; ; n++) {
     // Каждый круг что-то продвигает; столько кругов значит, что устройство и сервер не сойдутся
     if (n > 400) throw new Error(t.sync.errLoop);
     const push = await unsent(BATCH);
     // Связи не было — не мигаем при каждой попытке: покажем, когда сервер ответит
     const quiet = n === 0 && getSnapshot().sync?.state !== "ok";
-    const left = push.length < BATCH ? push.length : await unsentCount();
+    const left = push.length && (await unsentCount());
     if (left && !quiet) moving(left);
     const r: Reply = await exchange(auth, { since: state.seq, push, ack }).catch(async (e) => {
       if (e instanceof Missing) await stop(t.sync.stopped);
@@ -101,6 +124,11 @@ async function run(): Promise<void> {
     state = { ...state, seq: r.seq, at: Date.now(), note: undefined };
     if (r.tested && r.tested !== state.tested) state = { ...state, tested: r.tested };
     await receive(push, r.accepted, r.changes, state);
+    // Запись с таким номером там уже была: она общая, а не принесённая
+    if (brought && push.some((p) => brought!.includes(p.id) && !r.accepted.includes(p.id))) {
+      brought = brought.filter((id) => r.accepted.includes(id) || !push.some((p) => p.id === id));
+      await setLocal(BROUGHT, brought);
+    }
     if (state.tested && getSnapshot().ringTested !== state.tested) setTested(state.tested);
     // Подтверждаем записи с кольца, только когда сами дела уже на сервере: на следующем круге после отправки
     const clean = !(await unsent(1)).length;
@@ -109,7 +137,11 @@ async function run(): Promise<void> {
     if (clean && taken.length && !(await unsent(1)).length) ack = taken;
     else if (!taken.length) {
       ack = [];
-      if (!r.more && clean) break;
+      if (r.more || !clean) continue;
+      if (!brought) break;
+      const joined = await joinCats(brought);
+      await setLocal(BROUGHT, (brought = undefined));
+      if (!joined) break;
     }
   }
   if (state.drop) {
@@ -139,7 +171,7 @@ async function shareTimes(auth: string, state: SyncState, bells: number) {
   const link = b && state.linked !== b.token ? b.token : undefined;
   if (!bells && !link) return;
   const s = getSnapshot();
-  const list = wakeTimes({ tasks: s.tasks, marks: s.marks, snoozes: s.snoozes, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, morning: s.morning ?? b?.morning ?? 540 }, Date.now());
+  const list = wakeTimes({ tasks: s.tasks, marks: s.marks, snoozes: s.snoozes, tz: TZ, morning: s.morning ?? b?.morning ?? 540 }, Date.now());
   const times = list.join();
   if (!link && times === state.times) return;
   const { linked } = (await (await call(auth, "POST", "/times", { times: list, link })).json()) as { linked?: boolean };
@@ -202,30 +234,44 @@ export async function enableSync() {
   void live();
 }
 
-/** Подключиться к коду с другого устройства. Дела, которые уже есть здесь, добавятся к общим. */
-export async function joinSync(typed: string) {
-  const code = readCode(typed);
-  if (!code) throw new Error(t.sync.errCode);
+/** Включить синхронизацию вне её раздела. Просьбу сохранить код ставим заранее: закроют страницу посреди включения — она всё равно появится */
+export async function createCode() {
+  await askToSaveCode(true);
+  await enableSync().catch(async (e) => { await askToSaveCode(false); throw e; });
+}
+
+/** Подключиться к коду с другого устройства. Дела, которые уже есть здесь, добавятся к общим. password — если его задавали */
+export async function joinSync(typed: string, password = "") {
+  const plain = readCode(typed);
+  if (!plain) throw new Error(t.sync.errCode);
+  const code = await withPassword(plain, password);
   await alone(async () => {
     await ensureCode();
     const r = await exchange(await authToken(code), { since: 0, push: [] }).catch((e) => {
-      throw e instanceof Missing ? new Error(t.sync.errNothing) : e;
+      throw e instanceof Missing ? new Error(password ? t.sync.errNothingPassword : t.sync.errNothing) : e;
     });
     const old = await getLocal<SyncState>("sync");
     // Вернулись к своему же коду: продолжаем с прежнего места, иначе удалённое за это время воскреснет
-    if (readCode(accessCode()) === code) await (old?.made === r.made ? setLocal("sync", { ...old, on: true, note: undefined }) : forgetServer(fresh(r.made)));
-    else await switchCode(code, fresh(r.made), [SETTINGS_ID, RING_ID]);
+    if (currentSecret() === code) await (old?.made === r.made ? setLocal("sync", { ...old, on: true, note: undefined }) : forgetServer(fresh(r.made)));
+    else {
+      const cats = getSnapshot().cats.map((c) => c.id).filter((id) => id !== RING_CAT);
+      await switchCode(code, fresh(r.made), [SETTINGS_ID, RING_ID]);
+      await setLocal(BROUGHT, cats.length ? cats : undefined);
+    }
     on();
     await pass();
   });
   void live();
 }
 
-/** Новый код: всё перешифровать, отправить в новое хранилище, прежнее удалить */
-export async function changeCode() {
+/**
+ * Новый код: всё перешифровать, отправить в новое хранилище, прежнее удалить.
+ * password — задать пароль (или новый); пустой — без пароля. plain — код, заготовленный заранее для менеджера паролей
+ */
+export async function changeCode(password = "", plain = newCode()) {
   await alone(async () => {
     await pass(); // сначала забираем всё, что успели другие устройства
-    const next = newCode();
+    const next = await withPassword(plain, password);
     const r = await exchange(await authToken(next), { since: 0, push: [], create: true });
     await switchCode(next, { ...fresh(r.made), drop: await currentAuth() });
     await renewKeys();

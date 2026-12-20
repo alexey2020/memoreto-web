@@ -1,6 +1,6 @@
 /** Правила разбора для эсперанто. Буквы с крышечками понимаются и без них: morgaŭ, morgaux, morgau. */
 import { dayParts, weekStart, type Rule } from "../schedule";
-import { addMonths, B, dated, E, nextDate, nextWd, NOTHING, soon, STOP, type Cut, type Found, type Now } from "./cut";
+import { addMonths, B, dated, DASHED, E, nextDate, nextWd, NOTHING, soon, STOP, type Cut, type Found, type Now } from "./cut";
 
 const HATS: Record<string, string> = { ĉ: "(?:ĉ|c[xh]?)", ĝ: "(?:ĝ|g[xh]?)", ĥ: "(?:ĥ|h[xh]?)", ĵ: "(?:ĵ|j[xh]?)", ŝ: "(?:ŝ|s[xh]?)", ŭ: "(?:ŭ|ux?|w)" };
 export const hats = (src: string) => src.replace(/[ĉĝĥĵŝŭ]/g, (x) => HATS[x]);
@@ -50,6 +50,7 @@ export function readEo(c: Cut, now: Now): Found {
     const d = Number(m[1] ?? m[2] ?? m[3]);
     if (d >= 1 && d <= 31) Object.assign(rule, { type: "monthly", days: [d] });
   } else if (take("ĉiumonate|ĉiun monaton")) Object.assign(rule, { type: "monthly", days: [] });
+  else if (take("ĉiujare|ĉiun jaron|unufoje (?:jare|en jaro)")) rule.type = "yearly";
   else if (take("(?:ĉiu)?labortage|(?:en |dum )?(?:la |ĉiuj )?labortagojn?|ĉiun labortagon")) Object.assign(rule, { type: "weekly", days: [1, 2, 3, 4, 5] });
   else if (take("ĉiusemajnfine|ĉiun semajnfinon|(?:en |dum )?(?:la |ĉiujn? )?semajnfinojn?")) Object.assign(rule, { type: "weekly", days: [6, 7] });
   else if ((m = take(`ĉiu(?:n |jn )?(?:${ANY})(?:(?:, ?(?:kaj )?| kaj | )(?:ĉiu(?:n )?)?(?:${ANY}))*`))) {
@@ -90,7 +91,10 @@ export function readEo(c: Cut, now: Now): Found {
     else if ((m = take(`${from}hodiaŭ`))) date = now.day;
     else if ((m = take(`${from}(?:la )?(\\d{1,2})${A}?(?: de)? (${MONTH})(?: (\\d{4}))?`))) date = dated(now, Number(m[2]), moOf(m[3]), m[4]);
     else if ((m = take(`${from}(\\d{4})-(\\d{2})-(\\d{2})`))) date = dated(now, Number(m[4]), Number(m[3]), m[2]);
-    else if ((m = c.look(`${from}(\\d{1,2})\\.(\\d{2})(?:\\.(\\d{4}|\\d{2}))?`)) && (m[4] || !/^je /i.test(m[0]) || Number(m[2]) > 23)) {
+    else if ((m = c.look(`${from}${DASHED}`)) && dated(now, Number(m[2]), Number(m[3]), m[4]) !== null) {
+      take(m[0]);
+      date = dated(now, Number(m[2]), Number(m[3]), m[4]);
+    } else if ((m = c.look(`${from}(\\d{1,2})\\.(\\d{2})(?:\\.(\\d{4}|\\d{2}))?`)) && (m[4] || !/^je /i.test(m[0]) || Number(m[2]) > 23)) {
       const d = dated(now, Number(m[2]), Number(m[3]), m[4]);
       if (d !== null) (take(m[0].replace(/\./g, "\\.")), (date = d));
     } else if ((m = take(`(ekde|komencante de|komence de) la (\\d{1,2})${A}(?: tagon?)?|^()la (\\d{1,2})-?an(?! hor)|(?:(?:ĝis|antaŭ|por) )?()la (\\d{1,2})${A}(?=\\s*(?:[,.;:\u0001]|je |$))`))) {

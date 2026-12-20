@@ -1,7 +1,8 @@
 /** Общее для всех языков: вырезание кусков из фразы и даты. */
 import { dayNum, dayParts, parseDate, type Rule } from "../schedule";
 
-export interface Now { day: number; min: number }
+/** open — день, открытый на экране: на него встаёт время без даты, если он впереди */
+export interface Now { day: number; min: number; open?: number }
 /** Что язык нашёл во фразе; собирает из этого расписание parse.ts */
 export interface Found {
   backlog?: boolean;
@@ -23,6 +24,14 @@ export const NOTHING: Found = { rule: {}, date: null, week: null, times: [], fal
 export const B = "(?<![\\p{L}\\d])";
 export const E = "(?![\\p{L}\\d])";
 
+/** «-21.06 eur», «€9.99»: это сумма, а не дата. Перед числом — знак или валюта, после — валюта */
+const CUR = "eur|euro?s?|евро|usd|долл\\p{L}*|руб(?:л\\p{L}*)?|р\\.|gbp|chf|uah|грн|byn|kzt|тенге|rub|[€$£₽¥]";
+export const NOT_SUM = `(?<![-+−–€$£₽¥]\\s?)`;
+export const NOT_SUM_AFTER = `(?!\\s?(?:${CUR})(?![\\p{L}\\d]))`;
+
+/** 25-12-2027. Год — только целиком, и не внутри номера подлиннее: «8-25-12-2027» — не дата */
+export const DASHED = "(?<![\\p{L}\\d]-)(\\d{1,2})-(\\d{1,2})-(\\d{4})(?!-[\\p{L}\\d])";
+
 export class Cut {
   constructor(public s: string, private prepare = (src: string) => src) {}
   look = (src: string): RegExpExecArray | null => new RegExp(`${B}(?:${this.prepare(src)})${E}`, "iu").exec(this.s);
@@ -38,10 +47,11 @@ export class Cut {
   rest(left: string): string {
     const t = this.s
       .replace(new RegExp(`(?<![\\p{L}\\d])(?:(?:${left})\\s+)*(?:${left})\\s*(?=\u0001)`, "giu"), "")
-      .replace(/[\s,;:—–-]*\u0001[\s,;:—–-]*/g, " ")
+      // Минус перед числом остаётся: «завтра -21.06 eur»
+      .replace(/[\s,;:—–-]*\u0001(?:[\s,;:]|[—–-](?!\d))*/g, " ")
       .replace(/\s+/g, " ")
       .replace(/ \.$/, "")
-      .replace(/^[\s,.;:—–-]+|[\s,;:—–-]+$/g, "");
+      .replace(/^(?:[\s,.;:]|[—–-](?!\d))+|[\s,;:—–-]+$/g, "");
     return t ? t[0].toUpperCase() + t.slice(1) : "";
   }
 }

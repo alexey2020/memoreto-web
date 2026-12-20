@@ -1,8 +1,8 @@
 /**
  * Когда будить устройство и что показать. Считается здесь, на устройстве: серверу уходят только моменты.
- * Дела по времени — в своё время, дела «в течение дня» — одним утренним сообщением.
+ * Дела и события по времени — в своё время, остальные — одним утренним сообщением.
  */
-import { buildDay, type Marks } from "./day";
+import { buildDay, isEvent, type Line, type Marks } from "./day";
 import { t } from "./lang";
 import { fmtMinutes, localDay, localToUtc } from "./schedule";
 import type { Snooze, Task, WithId } from "./types";
@@ -29,21 +29,26 @@ const repeats = (first: Alert, until = Infinity): Alert[] =>
 function alertsOfDay(p: Plan, day: number, nag = true): Alert[] {
   // «Сегодня» для расчёта — сам этот день: так дело «до отметки» напоминает каждое утро, пока не отмечено
   const v = buildDay(p.tasks, p.marks, day, day, p.tz);
-  const out: Alert[] = v.timed.flatMap((l, i) => {
-    const first: Alert = { at: localToUtc(day, l.min!, p.tz), tag: snoozeKey(l.task.id, l.slot), title: l.task.title, body: t.alert.at(fmtMinutes(l.min!)), open: { task: l.task.id, slot: l.slot } };
+  const alert = (l: Line): Alert => ({ at: localToUtc(day, l.min!, p.tz), tag: snoozeKey(l.task.id, l.slot), title: l.task.title, body: t.alert.at(fmtMinutes(l.min!)), open: { task: l.task.id, slot: l.slot } });
+  // О том, что прошло ещё до записи события, не напоминаем
+  const soon = v.events.filter((l) => localToUtc(day, l.min ?? p.morning, p.tz) > l.task.created);
+  const out: Alert[] = soon.filter((l) => l.min !== null).map(alert);
+  out.push(...v.timed.flatMap((l, i) => {
+    const first = alert(l);
     // Отложили — прежние повторы не нужны, они начнутся заново от нового времени
     if (!nag || !l.task.nag || (p.snoozes.get(first.tag)?.until ?? 0) > first.at) return [first];
     const next = v.timed.slice(i + 1).find((x) => x.task.id === l.task.id);
     return [first, ...repeats(first, next && localToUtc(day, next.min!, p.tz))];
-  });
-  const whole = v.allDay;
+  }));
+  const events = soon.filter((l) => l.min === null);
+  const whole = [...events, ...v.allDay];
   if (whole.length) {
     const at = localToUtc(day, p.morning, p.tz);
     const one = whole.length === 1;
     out.push({
       at, tag: "morning",
-      title: one ? whole[0].task.title : t.alert.todayCount(whole.length),
-      body: one ? t.alert.todayOne : whole.map((l) => l.task.title).join(", "),
+      title: one ? whole[0].task.title : t.alert.todayCount(v.allDay.length, events.length),
+      body: one ? (events.length ? t.alert.todayEvent : t.alert.todayOne) : whole.map((l) => l.task.title).join(", "),
       ...(one && { open: { task: whole[0].task.id, slot: whole[0].slot } }),
     });
   }
@@ -54,7 +59,7 @@ function snoozed(p: Plan): Alert[] {
   const out: Alert[] = [];
   for (const s of p.snoozes.values()) {
     const task = p.tasks.find((x) => x.id === s.task);
-    if (!task || p.marks.get(s.task)?.has(s.slot)) continue;
+    if (!task || isEvent(task) || p.marks.get(s.task)?.has(s.slot)) continue;
     const first: Alert = { at: s.until, tag: snoozeKey(s.task, s.slot), title: task.title, body: t.alert.again, open: { task: s.task, slot: s.slot } };
     out.push(first, ...(task.nag && !task.rule.allDay ? repeats(first) : []));
   }

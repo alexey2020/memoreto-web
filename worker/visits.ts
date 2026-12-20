@@ -5,7 +5,7 @@
  */
 export interface Counts { day: number; prevDay: number; week: number; prevWeek: number; month: number; prevMonth: number }
 /** Функции веб-версии: другое слово сервер не запишет (src/core/usage.ts) */
-export const FEATURES = ["backlog", "week", "repeat", "nag", "estimate", "many", "shop", "cats", "praise", "neuro", "parse", "bell", "sync", "ring", "import"];
+export const FEATURES = ["backlog", "week", "repeat", "nag", "estimate", "many", "notes", "cats", "bell", "sync", "ring", "import", "goals"];
 export interface FeatureCounts { id: string; week: number; month: number; prevMonth: number }
 interface Storage { get<T>(key: string): Promise<T | undefined>; put(entries: Record<string, unknown>): Promise<void> }
 
@@ -13,7 +13,7 @@ const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const monday = (ms: number) => iso(ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY);
 
-/** Суммы по дням для графика, от давних к сегодняшнему: сколько устройств заходило и сколько было нейропохвал */
+/** Суммы по дням для графика, от давних к сегодняшнему: сколько устройств заходило. praises — нейропохвалы, убраны 18.12.2026: поле ждёт админка бота */
 export interface History { days: { day: string; devices: number; praises: number }[]; features: FeatureCounts[] }
 export const HISTORY_DAYS = 30;
 
@@ -29,18 +29,13 @@ export class Visits {
     const now = Date.now();
     const p = periods(now);
     const { pathname } = new URL(req.url);
-    // Эти два адреса зовут только сам сервер и админка: из интернета сюда попадают /api/visit и /api/used
-    if (pathname === "/praise") {
-      const key = `p ${iso(now)}`;
-      await storage.put({ [key]: (await n(key)) + 1 });
-      return new Response(null, { status: 204 });
-    }
+    // Этот адрес зовёт только админка: из интернета сюда попадают /api/visit и /api/used
     if (pathname === "/history") {
       const days = Array.from({ length: HISTORY_DAYS }, (_, i) => iso(now - (HISTORY_DAYS - 1 - i) * DAY));
       const d = new Date(now);
       const before = periods(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).month;
       const features = await Promise.all(FEATURES.map(async (id) => ({ id, week: await n(`f ${id} ${p.week}`), month: await n(`f ${id} ${p.month}`), prevMonth: await n(`f ${id} ${before}`) })));
-      return Response.json({ features, days: await Promise.all(days.map(async (day) => ({ day, devices: await n(`d ${day}`), praises: await n(`p ${day}`) }))) } satisfies History);
+      return Response.json({ features, days: await Promise.all(days.map(async (day) => ({ day, devices: await n(`d ${day}`), praises: 0 }))) } satisfies History);
     }
     if (req.method === "POST") {
       const b = (await req.json().catch(() => null)) as { f?: unknown; week?: unknown; month?: unknown } | null;

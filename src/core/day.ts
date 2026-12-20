@@ -2,7 +2,7 @@
  * Что показать в списке дня. Время дел — местное, «на часах»: дело в 9:00 остаётся в 9:00 в любом поясе.
  * Правила те же, что у бота: см. dayPlan и carryDay в reminder-bot.
  */
-import { fmtDay, fmtMinutes, localDay, localMinutes, matchesDay, parseDate, slotMinutes, weekStart } from "./schedule";
+import { fmtDay, fmtMinutes, localDay, localMinutes, matchesDay, parseDate, slotMinutes, weekStart, type Rule } from "./schedule";
 import type { Mark, Task, WithId } from "./types";
 
 /** Отметка разового дела: срабатывание у него одно */
@@ -15,36 +15,90 @@ export interface Line {
   /** Ждёт отметки с этого дня (для дел на неделю — с этого понедельника) */
   since?: number;
 }
-export interface DayView { allDay: Line[]; timed: Line[]; week: Line[]; done: Line[] }
+/** events — сначала без времени, потом по часам */
+export interface DayView { events: Line[]; allDay: Line[]; timed: Line[]; week: Line[]; done: Line[] }
 export type Marks = Map<string, Map<string, WithId<Mark>>>;
 
 /** На сколько дней назад искать неотмеченное повторяющееся дело «до отметки» */
 const LOOK_BACK = 400;
-const slotKey = (day: number, min: number | null) => (min === null ? fmtDay(day) : `${fmtDay(day)} ${fmtMinutes(min)}`);
-const slotsOf = (t: Task): (number | null)[] => (t.rule.allDay ? [null] : slotMinutes(t.rule));
+/** Для ежегодного — два прошлых раза */
+const LOOK_BACK_YEARLY = 800;
+/** Неотмеченные разы такого дела копятся: каждый месяц или год ждёт отметки сам по себе */
+export const stacks = (r: Rule) => !!r.carry && (r.type === "monthly" || r.type === "yearly");
+export const slotKey = (day: number, min: number | null) => (min === null ? fmtDay(day) : `${fmtDay(day)} ${fmtMinutes(min)}`);
+export const slotsOf = (t: Task): (number | null)[] => (t.rule.allDay ? [null] : slotMinutes(t.rule));
+
+/** Событию нужен день: с другого устройства могло прийти «на неделю» или «потом» — тогда это снова дело */
+export const isEvent = (t: Pick<Task, "event" | "rule">) => !!t.event && !t.rule.week && !t.rule.backlog;
 
 export const isOpen = (t: WithId<Task>, marks: Marks) => t.rule.type !== "once" || !marks.get(t.id)?.has(ONCE);
 
 /** Ближайшее срабатывание дела, на каком бы дне оно ни стояло: для карточки только что добавленного */
 export function nextLine(task: WithId<Task>, marks: Marks, today: number, now: number): Line {
-  const line = (slot: string, min: number | null): Line => ({ task, slot, min, done: !!marks.get(task.id)?.has(slot) });
+  const line = (slot: string, min: number | null): Line => ({ task, slot, min, done: !isEvent(task) && !!marks.get(task.id)?.has(slot) });
   const r = task.rule;
   const all = r.week || r.backlog ? [null] : slotsOf(task);
   if (r.type === "once") return line(ONCE, all[0] ?? null);
   for (let d = today; d < today + 800; d++) {
     if (!matchesDay(r, d)) continue;
-    const min = all.find((m) => m === null || d > today || m > now);
+    const min = all.find((m) => (m === null || d > today || m > now) && !marks.get(task.id)?.get(slotKey(d, m))?.off);
     if (min !== undefined) return line(slotKey(d, min), min);
   }
   return line(slotKey(today, all[0] ?? null), all[0] ?? null);
 }
 
+/** Напоминания считают одни и те же прошлые дни на два месяца вперёд — помним ответ, пока правило то же */
+const known = new WeakMap<Rule, Map<number, boolean>>();
+function matches(rule: Rule, day: number): boolean {
+  let days = known.get(rule);
+  if (!days) known.set(rule, (days = new Map()));
+  let is = days.get(day);
+  if (is === undefined) days.set(day, (is = matchesDay(rule, day)));
+  return is;
+}
+
+/**
+ * Неотмеченные прошлые разы ежемесячного или ежегодного дела «до отметки», от давних к недавним: каждый ждёт сам по себе,
+ * иначе неполученная оплата пропала бы с приходом следующей. Отметок в месяце столько, сколько было разов, —
+ * месяц закрыт, даже если потом у дела сменили число или время.
+ */
+function unpaid(task: WithId<Task>, marks: Iterable<string>, today: number, from: number): number[] {
+  const slots = slotsOf(task);
+  const own = [...marks];
+  const days: number[] = [];
+  for (let d = from; d < today; d++) if (matches(task.rule, d)) days.push(d);
+  return days.filter((d) => {
+    const month = fmtDay(d).slice(0, 7);
+    const same = days.filter((x) => fmtDay(x).startsWith(month));
+    return own.filter((x) => x.startsWith(month)).length < same.length * slots.length && !own.includes(slotKey(d, slots.at(-1) ?? null));
+  });
+}
+
+/**
+ * Событие стоит на всех подходящих днях, и до того, как его записали: день рождения был и в прошлом году.
+ * Дата ежегодного и начало «раз в N дней» ставятся сами, от дня записи, — отсчёт продолжаем назад. Сказанное «с 1 марта» остаётся.
+ */
+function eventOn(r: Rule, day: number): boolean {
+  const start = parseDate(r.start);
+  if (r.type === "yearly") return matchesDay({ ...r, date: `2000${r.date!.slice(4)}`, start: undefined }, day);
+  if (r.type === "daily" && (r.every ?? 1) > 1 && start !== null && day < start) return (start - day) % r.every! === 0 && matchesDay({ ...r, every: 1, start: undefined }, day);
+  return matchesDay(r, day);
+}
+
 export function buildDay(tasks: WithId<Task>[], marks: Marks, day: number, today: number, tz: string): DayView {
-  const v: DayView = { allDay: [], timed: [], week: [], done: [] };
+  const v: DayView = { events: [], allDay: [], timed: [], week: [], done: [] };
   const add = (l: Line) => (l.done ? v.done : l.min === null ? v.allDay : v.timed).push(l);
   for (const task of tasks) {
     const r = task.rule;
     const own = marks.get(task.id);
+    if (isEvent(task)) {
+      const once = r.type === "once";
+      if (eventOn(r, day)) for (const min of slotsOf(task)) {
+        const slot = once ? ONCE : slotKey(day, min);
+        if (!own?.get(slot)?.off) v.events.push({ task, slot, min, done: false });
+      }
+      continue;
+    }
     const doneDay = (m: Mark) => localDay(m.at, tz);
 
     if (r.type === "once") {
@@ -66,13 +120,36 @@ export function buildDay(tasks: WithId<Task>[], marks: Marks, day: number, today
       continue;
     }
 
+    /** Перенесённые разы стоят там, куда их перенесли, — не на своём дне */
+    const moved = task.moved ?? {};
+    for (const [slot, to] of Object.entries(moved)) {
+      const at = parseDate(to);
+      const mark = own?.get(slot);
+      if (at === null || mark?.off) continue;
+      if (mark) {
+        if (doneDay(mark) === day) v.done.push({ task, slot, min: null, done: true });
+        continue;
+      }
+      // «До отметки» ждёт с этого дня каждый день; без этого — только в тот день
+      const shown = r.carry ? (day === today ? at <= today : day === at && at > today) : day === at;
+      if (shown) v.allDay.push({ task, slot, min: null, done: false, since: parseDate(slot.slice(0, 10)) ?? undefined });
+    }
+
     const born = localDay(task.created, tz);
     /** Это время прошло ещё до того, как дело добавили */
     const before = (d: number, min: number | null) => min !== null && d === born && min < localMinutes(task.created, tz);
+    const stacked = stacks(r);
+    if (stacked && day === today) {
+      const last = slotsOf(task).at(-1) ?? null;
+      for (const d of unpaid(task, own?.keys() ?? [], today, Math.max(born, task.since ?? 0, today - (r.type === "yearly" ? LOOK_BACK_YEARLY : LOOK_BACK)))) {
+        if (!before(d, last) && !moved[slotKey(d, last)]) v.allDay.push({ task, slot: slotKey(d, last), min: null, done: false, since: d });
+      }
+    }
     if (day >= born && matchesDay(r, day)) {
       for (const min of slotsOf(task)) {
         const slot = slotKey(day, min);
         const mark = own?.get(slot);
+        if (mark?.off || moved[slot]) continue;
         if (mark && r.carry && doneDay(mark) !== day) continue;
         if (!mark && ((r.carry && day < today) || before(day, min))) continue;
         add({ task, slot, min, done: !!mark });
@@ -81,19 +158,48 @@ export function buildDay(tasks: WithId<Task>[], marks: Marks, day: number, today
     if (!r.carry) continue;
     // Отмеченное сегодня, хотя ждало с другого дня
     for (const [slot, mark] of own ?? []) {
-      if (doneDay(mark) === day && slot.slice(0, 10) !== fmtDay(day)) v.done.push({ task, slot, min: null, done: true });
+      if (!mark.off && !moved[slot] && doneDay(mark) === day && slot.slice(0, 10) !== fmtDay(day)) v.done.push({ task, slot, min: null, done: true });
     }
-    if (day !== today || matchesDay(r, today)) continue;
+    if (stacked || day !== today || matchesDay(r, today)) continue;
     for (let d = today - 1; d >= Math.max(born, today - LOOK_BACK); d--) {
       if (!matchesDay(r, d)) continue;
       const last = slotsOf(task).at(-1) ?? null;
       const slot = slotKey(d, last);
-      if (!own?.has(slot) && !before(d, last)) v.allDay.push({ task, slot, min: null, done: false, since: d });
+      if (!own?.has(slot) && !moved[slot] && !before(d, last)) v.allDay.push({ task, slot, min: null, done: false, since: d });
       break;
     }
   }
   const byTime = (a: Line, b: Line) => (a.min ?? -1) - (b.min ?? -1);
+  v.events.sort(byTime);
   v.timed.sort(byTime);
   v.done.sort(byTime);
   return v;
+}
+
+/** Каждый день одно и то же: в обзоре такие дела заслонили бы остальные */
+const everyDay = (r: Rule) => (r.type === "daily" && (r.every ?? 1) === 1) || (r.type === "weekly" && r.days?.length === 7);
+
+/** Значки у названия: дело ещё повторится; неотмеченное само перейдёт на следующий день. Ежедневное не переходит: завтра будет свой раз */
+export const signs = (r: Rule, done: boolean) => ({
+  again: r.type !== "once",
+  onward: !!r.carry && !done && !r.week && !r.backlog && !everyDay(r),
+});
+
+export interface Planned { day: number; lines: { line: Line; more: number }[] }
+/** Запланированное по дням, без пустых дней, ежедневных дел и дел без точной даты. more — сколько ещё раз дело в этот день. */
+export function planned(tasks: WithId<Task>[], marks: Marks, from: number, to: number, today: number, tz: string): Planned[] {
+  const dated = tasks.filter((x) => !x.rule.week && !x.rule.backlog && !everyDay(x.rule));
+  const out: Planned[] = [];
+  for (let day = from; day <= to; day++) {
+    const v = buildDay(dated, marks, day, today, tz);
+    const lines: Planned["lines"] = [];
+    // Порядок тот же, что в списке дня
+    for (const line of [...v.events, ...v.timed, ...v.allDay]) {
+      const same = lines.find((x) => x.line.task.id === line.task.id && x.line.min !== null && line.min !== null);
+      if (same) same.more++;
+      else lines.push({ line, more: 0 });
+    }
+    if (lines.length) out.push({ day, lines });
+  }
+  return out;
 }

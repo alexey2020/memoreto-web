@@ -5,6 +5,7 @@ import { isOpen, nextLine, ONCE } from "./core/day";
 import { t } from "./core/lang";
 import type { Snapshot } from "./core/store";
 import { useDrag } from "./drag";
+import { Hint } from "./Hint";
 import { Fresh, TaskRow } from "./TaskRow";
 
 export function Backlog({ s, now }: { s: Snapshot; now: ReturnType<typeof nowParts> }) {
@@ -23,6 +24,7 @@ export function Backlog({ s, now }: { s: Snapshot; now: ReturnType<typeof nowPar
       <header className="plain"><h1>{t.backlog.title}</h1><span className="hint">{t.backlog.hint}{all.length > 0 && ` · ${all.length}`}</span></header>
       <AddBar s={s} now={now} day={now.day} backlog cat={picked ?? undefined} onFresh={setFresh} />
       {fresh && <Fresh line={nextLine(fresh, s.marks, now.day, now.min)} s={s} now={now} onFold={() => setFresh(null)} />}
+      <Hint s={s} screen="backlog" text={t.backlog.how} />
       {cats.length > 0 && (
         <div className="chips filter" role="group" aria-label={t.backlog.category}>
           <button className={picked ? "chip" : "chip on"} aria-pressed={!picked} onClick={() => setCat(null)}>{t.backlog.all}</button>
@@ -33,7 +35,7 @@ export function Backlog({ s, now }: { s: Snapshot; now: ReturnType<typeof nowPar
           ))}
         </div>
       )}
-      {!list.length && !fresh && <p className="empty">{t.backlog.empty}</p>}
+      {!list.length && !fresh && <p className="empty">{t.notes.none}</p>}
       <ul>
         {list.map((task, i) => (
           <TaskRow key={task.id} line={{ task, slot: ONCE, min: null, done: false }} s={s} now={now} open={open === task.id} grip={grip(i)} onOpen={() => { setOpen(open === task.id ? null : task.id); setFresh(null); }} />

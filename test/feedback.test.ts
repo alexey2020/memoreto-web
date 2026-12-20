@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { fit } from "../src/core/feedback";
 import { LETTERS, letterText, MAX_BODY, readLetter } from "../worker/feedback";
 import worker from "../worker/index";
-import { Ration } from "../worker/praise";
+import { Ration } from "../worker/ration";
 
 const SITE = "https://my.memoreto.me";
 const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2])], { type: "image/jpeg" });
@@ -56,6 +56,7 @@ test("лишнее и чужое не принимаем", async () => {
   expect(await readLetter(form({ contact: "я".repeat(201) }))).toBeNull();
   expect(await readLetter(form({}, Array.from({ length: 6 }, jpeg)))).toBeNull();
   expect(await readLetter(form({}, [new Blob(["<svg/>"], { type: "image/jpeg" })]))).toBeNull();
+  expect(letterText({ text: "А", contact: "", about: "", shots: [] }, true)).toContain("с тестовой версии");
   expect(letterText((await readLetter(form({ lang: "x\ny", version: "1e99" })))!)).toContain("Контакт не оставили.\nязык ?, версия ? UTC");
   const { call, sent } = server();
   expect((await call(form(), { origin: "https://evil.example" })).status).toBe(403);

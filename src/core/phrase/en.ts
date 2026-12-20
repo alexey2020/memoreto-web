@@ -1,6 +1,6 @@
 /** Английские правила разбора. */
 import { dayParts, weekStart, type Rule } from "../schedule";
-import { addMonths, B, dated, E, nextDate, nextWd, NOTHING, soon, STOP, type Cut, type Found, type Now } from "./cut";
+import { addMonths, B, dated, E, nextDate, nextWd, NOTHING, NOT_SUM, NOT_SUM_AFTER, DASHED, soon, STOP, type Cut, type Found, type Now } from "./cut";
 
 const WD = ["monday|mon", "tuesday|tues|tue", "wednesday|wed", "thursday|thurs|thur|thu", "friday|fri", "saturday|sat", "sunday|sun"];
 /** Без предлога берём только полные названия: «sun cream» и «sat down» — не дни */
@@ -36,7 +36,7 @@ export function readEn(c: Cut, now: Now): Found {
   let m: RegExpExecArray | null;
 
   const asked = take("(?:please )?(?:remind me|don['’]t let me forget)(?: (?:to|that|about))?");
-  if (take("(?:add |put )?(?:to|in|into|on) (?:the |my )?backlog|backlog(?=:)|some ?day")) return { ...NOTHING, backlog: true };
+  if (take("(?:add |put )?(?:to|in|into|on) (?:the |my )?backlog|backlog(?=:)|(?:save |put )?for later|later(?=:)|some ?day")) return { ...NOTHING, backlog: true };
 
   // ---------- Повторы ----------
   if (take("until (?:it(?: is|['’]s) )?done|until i (?:do|check|mark) it(?: off)?")) rule.carry = true;
@@ -45,6 +45,7 @@ export function readEn(c: Cut, now: Now): Found {
     const d = Number(m[1] ?? m[2] ?? m[3] ?? m[4]);
     if (d >= 1 && d <= 31) Object.assign(rule, { type: "monthly", days: [d] });
   } else if (take(`(?:every|each|once a) month|monthly${END}`)) Object.assign(rule, { type: "monthly", days: [] });
+  else if (take(`(?:every|each|once a) year|annually|yearly(?= on)|yearly${END}|(?:every|each)(?= (?:(?:${MONTH}) \\d|(?:the )?\\d{1,2}${TH}?(?: of)? (?:${MONTH})${E}))`)) rule.type = "yearly";
   else if (take("(?:every|each) (?:weekday|workday|working day)|(?:on )?(?:weekdays|workdays|working days)")) Object.assign(rule, { type: "weekly", days: [1, 2, 3, 4, 5] });
   else if (take("(?:every|each) weekend|(?:on )?weekends")) Object.assign(rule, { type: "weekly", days: [6, 7] });
   else if ((m = take(`(?:every|each) (?:${ANY})s?(?:(?:, ?(?:and )?| and | & | )(?:every |each )?(?:${ANY})s?)*|(?:on )?(?:${FULL})s(?:(?:, ?(?:and )?| and | & )(?:${FULL})s)*`))) {
@@ -84,10 +85,10 @@ export function readEn(c: Cut, now: Now): Found {
     else if ((m = take(`${from}(?:the )?(\\d{1,2})${TH}?(?: of)? (${MONTH})(?:,? (\\d{4}))?`))) date = dated(now, Number(m[2]), moOf(m[3]), m[4]);
     else if ((m = take(`${from}(${MONTH}) (?:the )?(\\d{1,2})${TH}?(?:,? (\\d{4}))?`))) date = dated(now, Number(m[3]), moOf(m[2]), m[4]);
     else if ((m = take(`${from}(\\d{4})-(\\d{2})-(\\d{2})`))) date = dated(now, Number(m[4]), Number(m[3]), m[2]);
-    else if ((m = c.look(`${from}(\\d{1,2})\\.(\\d{2})(?:\\.(\\d{4}|\\d{2}))?`)) && (m[4] || Number(m[3]) > 0) && Number(m[3]) <= 12) {
+    else if ((m = c.look(`${from}${NOT_SUM}(\\d{1,2})\\.(\\d{2})(?:\\.(\\d{4}|\\d{2}))?${NOT_SUM_AFTER}`)) && (m[4] || Number(m[3]) > 0) && Number(m[3]) <= 12) {
       const d = dated(now, Number(m[2]), Number(m[3]), m[4]);
       if (d !== null && !c.look(`at ${m[2]}\\.${m[3]}`)) (take(m[0].replace(/\./g, "\\.")), (date = d));
-    } else if ((m = c.look(`(?:(starting|from) |on |by |for )(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?`))) {
+    } else if ((m = c.look(`(?:(starting|from) |on |by |for )(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?`) ?? c.look(`${from}${NOT_SUM}${DASHED}`))) {
       // 20/12 и 12/20 понятны всем, а 5/6 в разных странах — разные дни: не угадываем
       const [a, b] = [Number(m[2]), Number(m[3])];
       const d = a > 12 ? dated(now, a, b, m[4]) : b > 12 ? dated(now, b, a, m[4]) : null;

@@ -30,7 +30,7 @@ it("новые дела встают в начало бэклога, неско�
   expect(names()).toBe("в г д а б");
 });
 
-it("перенос: в бэклог — наверх, из бэклога — на место по времени создания, отмена возвращает", async () => {
+it("перенос: в бэклог — наверх, из бэклога — на место по времени создания", async () => {
   const { store, act, names, get } = await device();
   await act.addTask("день1", today);
   await act.addTask("мысль1", later);
@@ -40,8 +40,8 @@ it("перенос: в бэклог — наверх, из бэклога — н
   expect(names(false)).toBe("день1 день2");
   await act.schedule(get("день1"), later);
   expect(names()).toBe("день1 мысль2 мысль1");
-  store.getSnapshot().notice!.undo!();
-  await vi.waitFor(() => expect(names(false)).toBe("день1 день2"));
+  await act.schedule(get("день1"), today);
+  expect(names(false)).toBe("день1 день2");
   await act.schedule(get("мысль2"), today);
   expect(names(false)).toBe("день1 мысль2 день2");
   // Уже в бэклоге — остаётся на месте
@@ -63,7 +63,7 @@ it("с кольца: последнее сказанное выше всех", a
   expect(names()).toBe("Второе Первое старое");
 });
 
-it("в соседнюю колонку: дело встаёт туда, куда положили, отмена возвращает", async () => {
+it("в соседнюю колонку: дело встаёт туда, куда положили", async () => {
   const { store, act, list, names, get } = await device();
   const week = { type: "once", date: "2026-12-07", week: true } as const;
   await act.addTasks(["а", "б", "в"].map((title) => ({ title, rule: today })));
@@ -73,8 +73,8 @@ it("в соседнюю колонку: дело встаёт туда, куда
   for (const [to, want] of [[0, "набв"], [1, "анбв"], [2, "абнв"], [3, "абвн"]] as const) {
     await act.schedule(get("н"), act.onDay(get("н").rule, 20800), { list: day(), to });
     expect(line()).toBe(want);
-    store.getSnapshot().notice!.undo!();
-    await vi.waitFor(() => expect(line()).toBe("абв"));
+    await act.schedule(get("н"), week);
+    expect(line()).toBe("абв");
   }
   // В пустой список и с потерей времени
   await act.schedule(get("п"), week, { list: [], to: 0 });

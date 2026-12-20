@@ -15,7 +15,7 @@ export interface SpaceCtx {
     get<T>(key: string): Promise<T | undefined>;
     put(entries: Record<string, unknown>): Promise<void>;
     deleteAll(): Promise<void>;
-    sql: { exec(query: string, ...args: (string | number)[]): { toArray(): Record<string, unknown>[] } };
+    sql: { databaseSize?: number; exec(query: string, ...args: (string | number)[]): { toArray(): Record<string, unknown>[] } };
   };
   acceptWebSocket(ws: Socket): void;
   getWebSockets(): Socket[];
@@ -29,7 +29,7 @@ export interface SyncReply { created: boolean; made: number; accepted: string[];
 /** Запись с кольца, зашифрованная открытым ключом аккаунта */
 export interface Mail { id: string; at: number; blob: string }
 
-export const LIMITS = { records: 20_000, blob: 24_000, push: 100, page: 200, bells: 20, sockets: 30, times: 500, mailHour: 30, mail: 500 };
+export const LIMITS = { records: 20_000, /** Самая длинная заметка (MAX_NOTE), даже если каждый её знак займёт шесть байт */ blob: 420_000, push: 100, page: 200, /** Столько знаков отдаём за раз */ reply: 1_500_000, /** Байт на одно хранилище */ size: 480_000_000, bells: 20, sockets: 30, times: 500, mailHour: 30, mail: 500 };
 const reply = (status: number, body: object = {}) => Response.json(body, { status });
 const int = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;
 const validPush = (p: Push) =>
@@ -84,7 +84,7 @@ export class Space {
         continue;
       }
       if (((old?.rev as number) ?? 0) !== p.base) continue;
-      if (!old && ++count > LIMITS.records) return reply(507);
+      if ((!old && ++count > LIMITS.records) || (storage.sql.databaseSize ?? 0) > LIMITS.size) return reply(507);
       this.sql(`INSERT OR REPLACE INTO records (id, rev, seq, at, blob) VALUES (?, ?, ?, ?, ?)`, p.id, p.rev, ++seq, p.at, p.blob);
       accepted.push(p.id);
     }
@@ -95,8 +95,11 @@ export class Space {
     // Записи с кольца, которые устройство уже превратило в дела: текст стираем, номер оставляем на случай повтора
     const ring = await storage.get<RingSetup>("ring");
     if (ring && Array.isArray(b.ack)) for (const id of (b.ack as unknown[]).slice(0, LIMITS.mail)) if (typeof id === "string") this.sql(`UPDATE mail SET blob = '' WHERE id = ?`, id);
-    const rows = this.sql(`SELECT id, rev, seq, at, blob FROM records WHERE seq > ? ORDER BY seq LIMIT ${LIMITS.page + 1}`, since);
-    const page = rows.slice(0, LIMITS.page);
+    // Длинные записи отдаём частями: сначала смотрим, сколько поместится, и хотя бы одну — всегда
+    const sizes = this.sql(`SELECT seq, LENGTH(blob) AS n FROM records WHERE seq > ? ORDER BY seq LIMIT ${LIMITS.page + 1}`, since);
+    let total = 0;
+    const fits = sizes.slice(0, LIMITS.page).filter((r, i) => (total += r.n as number) <= LIMITS.reply || !i);
+    const page = fits.length ? this.sql(`SELECT id, rev, seq, at, blob FROM records WHERE seq > ? AND seq <= ? ORDER BY seq`, since, fits.at(-1)!.seq as number) : [];
     const mine = new Set(accepted);
     return reply(200, {
       created: create,
@@ -104,7 +107,7 @@ export class Space {
       accepted,
       changes: page.map((r) => ({ id: r.id, rev: r.rev, at: r.at, ...(!mine.has(r.id as string) && { blob: r.blob }) })) as Change[],
       seq: (page.at(-1)?.seq as number) ?? Math.min(since, seq),
-      more: rows.length > page.length,
+      more: sizes.length > page.length,
       bells: ((await storage.get<string[]>("bells")) ?? []).length,
       mail: ring ? (this.sql(`SELECT id, at, blob FROM mail WHERE blob != '' ORDER BY at LIMIT 50`) as unknown as Mail[]) : [],
       tested: (await storage.get<number>("tested")) ?? 0,

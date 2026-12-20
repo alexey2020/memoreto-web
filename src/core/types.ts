@@ -13,29 +13,59 @@ export interface Task {
   pos?: number;
   /** Повторять напоминание, пока не отмечено; только у дел со временем (wake.ts) */
   nag?: boolean;
+  /** Ежемесячное или ежегодное «до отметки»: с какого дня считать неотмеченные разы, если таким его сделали не сразу */
+  since?: number;
+  /** Событие, а не дело: отмечать нечего, стоит на своём дне. Перенос, оценка, цель и «пока не отмечу» хранятся, но не действуют (isEvent в day.ts) */
+  event?: boolean;
   /** Важное: в списке отмечено звездой */
   star?: boolean;
   /** Записано с кольца: когда пришло */
   ring?: number;
+  /** Шаг к этой цели */
+  goal?: string;
+  /** Повторяющееся дело: отдельный просроченный раз перенесли на другой день. Номер раза → "YYYY-MM-DD" */
+  moved?: Record<string, string>;
+}
+/** Цель на год (goals.ts) */
+export interface Goal {
+  k: "goal";
+  title: string;
+  year: number;
+  /** «Как пойму, что получилось» */
+  proof?: string;
+  note?: string;
+  /** В фокусе; число — квартал, на который её выбрали */
+  focus?: number;
+  /** Когда достигнута */
+  done?: number;
+  created: number;
+  pos?: number;
 }
 /** Отметка «сделано» отдельной записью: так два устройства не затрут отметки друг друга */
-export interface Mark { k: "mark"; task: string; slot: string; at: number }
+export interface Mark { k: "mark"; task: string; slot: string; at: number; /** Этот раз не сделан, а удалён: его нигде не видно, остальные на месте */ off?: boolean }
 /** Напомнить об этом срабатывании ещё раз */
 export interface Snooze { k: "snooze"; task: string; slot: string; until: number }
 export interface Category { k: "cat"; name: string; color: string; created: number }
-export interface ShopItem { k: "shop"; title: string; bought: boolean; created: number }
+/** Заметка: текст хранится знак в знак */
+export interface Note { k: "note"; text: string; created: number }
+/** Столько знаков точно поместится в запись на сервере (LIMITS.blob в worker/space.ts) */
+export const MAX_NOTE = 50_000;
+/** Покупка. Раздела больше нет, записи храним (shopnote.ts). moved — уже сложена в заметку */
+export interface ShopItem { k: "shop"; title: string; bought: boolean; created: number; moved?: boolean }
 /** Общие настройки всех устройств; запись одна, с номером SETTINGS_ID */
-export interface Shared { k: "set"; morning?: number; praise?: PraiseMode; neuro?: Neuro[]; /** Анонимная статистика; нет значения — включена */ stats?: boolean }
-/** Нейрофункции, на которые человек согласился */
+export interface Shared { k: "set"; morning?: number; praise?: PraiseMode; neuro?: Neuro[]; /** Анонимная статистика; нет значения — включена */ stats?: boolean; /** Как человек назвал этот Memoreto: «Личное», «Работа» */ place?: string; /** Часовой пояс, общий для всех устройств: Europe/Luxembourg */ zone?: string }
+/** Нейропохвала и нейроразбор убраны 18.12.2026. Настройки остались в данных прежних версий: читаем, но ничего не делаем */
 export type Neuro = "praise" | "parse";
 export type PraiseMode = "off" | "sometimes" | "always";
 /** Подключённое кольцо: секрет ссылки и ключи ящика; запись одна, с номером RING_ID */
 export interface Ring { k: "ring"; link: string; pub: string; priv: string; notify: boolean }
 /** Удалённая запись: нужна, чтобы об удалении узнали другие устройства */
 export interface Gone { k: "gone" }
-export type Data = Task | Mark | Snooze | Category | ShopItem | Shared | Ring | Gone;
+export type Data = Task | Mark | Snooze | Category | ShopItem | Goal | Note | Shared | Ring | Gone;
 export const SETTINGS_ID = "00000000000000000000000000000001";
 export const RING_ID = "00000000000000000000000000000002";
+/** Заметка, куда сложены покупки, — с постоянным номером, чтобы два устройства не завели две */
+export const SHOP_NOTE_ID = "00000000000000000000000000000004";
 /** Категория «С кольца» — с постоянным номером, чтобы два устройства не завели две */
 export const RING_CAT = "00000000000000000000000000000003";
 export type WithId<T> = T & { id: string };

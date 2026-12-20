@@ -9,14 +9,15 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "deploy": "./scripts/deploy.sh",
+    "release": "./scripts/release.sh",
     "verify": "npm run build && node scripts/verify.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

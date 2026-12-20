@@ -5,7 +5,7 @@ describe("код доступа", () => {
   it("читается в любом виде, опечатка ловится", () => {
     for (let i = 0; i < 50; i++) {
       const code = newCode();
-      expect(code).toMatch(/^[2-9A-HJKMNP-TV-Z]{28}$/);
+      expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{28}$/);
       expect(code).toHaveLength(28);
       expect(readCode(` ${formatCode(code).toLowerCase()} `)).toBe(code);
       const at = i % 28;

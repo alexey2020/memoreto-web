@@ -1,16 +1,16 @@
 /**
  * Анонимная статистика: сколькими функциями пользуются. Что уже посчитано, помнит само устройство;
  * на сервер уходит одно слово из списка и «впервые за неделю / месяц», каждое отдельно (worker/visits.ts).
- * Выключается в настройках. Пока приветствие с выключателем на экране, не отправляется ничего.
+ * Выключается в настройках. Пока подсказка с выключателем на экране, не отправляется ничего.
  */
 import { getLocal, getSnapshot, saveShared, setLocal, subscribe } from "./store";
 import type { Data, Task } from "./types";
 import { freshVisit, today, visit } from "./visit";
 
-export type Feature = "backlog" | "week" | "repeat" | "nag" | "estimate" | "many" | "shop" | "cats" | "praise" | "neuro" | "parse" | "bell" | "sync" | "ring" | "import";
+export type Feature = "backlog" | "week" | "repeat" | "nag" | "estimate" | "many" | "notes" | "cats" | "bell" | "sync" | "ring" | "import" | "goals";
 
 export const setStats = (on: boolean) => saveShared({ stats: on });
-export const counting = () => { const s = getSnapshot(); return s.status === "ready" && s.stats && !s.welcome; };
+export const counting = () => { const s = getSnapshot(); return s.status === "ready" && s.stats && !s.hints.includes("day"); };
 
 /** Какими функциями пользуется дело */
 export const taskFeatures = (x: Pick<Task, "rule" | "nag" | "est" | "cat">): Feature[] => [
@@ -26,7 +26,8 @@ export const taskFeatures = (x: Pick<Task, "rule" | "nag" | "est" | "cat">): Fea
 export function featuresOf(changes: [string, Data][], tasks: (Task & { id: string })[]): Feature[] {
   const out = new Set<Feature>();
   for (const [, d] of changes) {
-    if (d.k === "shop" || d.k === "cat") out.add(d.k === "shop" ? "shop" : "cats");
+    if (d.k === "note" || d.k === "cat") out.add(({ note: "notes", cat: "cats" } as const)[d.k]);
+    if (d.k === "goal") out.add("goals");
     const task = d.k === "task" ? d : d.k === "mark" ? tasks.find((x) => x.id === d.task) : undefined;
     if (task) taskFeatures(task).forEach((f) => out.add(f));
   }

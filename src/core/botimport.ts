@@ -3,7 +3,7 @@
  * Когда бот остановится — удалить вместе с src/BotImport.tsx и worker/src/web.ts в reminder-bot.
  */
 import { localDay, localToUtc, parseDate, type Rule } from "./schedule";
-import { accessCode, getSnapshot, hasRecord, write } from "./store";
+import { accessCode, getSnapshot, hasRecord, TZ, write } from "./store";
 import { RING_CAT, type Data } from "./types";
 
 const BOT = location.hostname === "localhost" ? "http://localhost:8789" : "https://memoreto.me";
@@ -54,7 +54,7 @@ export async function planImport(x: FromBot): Promise<Plan> {
   const plan: Plan = { changes, tasks: 0, cats: 0, shop: 0, skipped: 0, paused: x.paused, late: [], nag: x.nag - x.tasks.filter((t) => t.nag).length };
   const cats = new Map<number, string>();
   const now = Date.now();
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = TZ;
   const today = localDay(now, tz);
   for (const [i, c] of x.cats.entries()) {
     const same = s.cats.find((o) => (c.ring ? o.id === RING_CAT : norm(o.name) === norm(c.name)));

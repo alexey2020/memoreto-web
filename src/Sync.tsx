@@ -2,15 +2,20 @@ import { useState } from "react";
 import { clock } from "./core/actions";
 import { CodeInput } from "./CodeInput";
 import { t } from "./core/lang";
-import { accessCode, type Snapshot } from "./core/store";
+import { formatCode, MIN_PASSWORD, newCode, readCode } from "./core/crypto";
+import { accessCode, eraseAll, getSnapshot, hasPassword, type Snapshot } from "./core/store";
 import { tasksCats } from "./core/words";
 import { changeCode, enableSync, joinSync, leaveSync, removeCopy, syncNow } from "./core/sync";
 
-type Ask = "change" | "leave" | "remove";
-const asks = (): Record<Ask, { text: string; yes: string; run: () => Promise<void>; ok: string }> => ({
+/** Что лежит на этом устройстве, словами */
+const contents = (s: Snapshot) => [...tasksCats(s.tasks.length, s.cats.length), t.counts.notes(s.notes.length), ...(s.goals.length ? [t.counts.goals(s.goals.length)] : [])];
+
+type Ask = "change" | "leave" | "remove" | "erase";
+const asks = (on: boolean): Record<Ask, { text: string; yes: string; run: () => Promise<void>; ok: string }> => ({
   change: { text: t.sync.changeText, yes: t.sync.change, run: changeCode, ok: t.sync.changed },
   leave: { text: t.sync.leaveText, yes: t.sync.leaveYes, run: leaveSync, ok: t.sync.left },
   remove: { text: t.sync.removeText, yes: t.sync.removeYes, run: removeCopy, ok: t.sync.removed },
+  erase: { text: on ? t.sync.eraseSync : t.sync.eraseAlone, yes: t.sync.eraseYes, run: eraseAll, ok: t.sync.erased },
 });
 
 export function SyncSection({ s }: { s: Snapshot }) {
@@ -19,9 +24,13 @@ export function SyncSection({ s }: { s: Snapshot }) {
   const [msg, setMsg] = useState("");
   const [join, setJoin] = useState(false);
   const [first, setFirst] = useState(false);
-  const [ask, setAsk] = useState<Ask | null>(null);
+  const [picked, setAsk] = useState<Ask | null>(null);
   const on = !!s.sync?.on;
-  const ASK = asks();
+  // Синхронизацию могли отключить с другого устройства: без неё остаётся только «Стереть всё»
+  const ask = on || picked === "erase" ? picked : null;
+  const ASK = asks(on);
+
+  const choose = (x: Ask) => { setAsk(x); setMsg(""); };
 
   const act = async (fn: () => Promise<void>, ok: string, wait: string) => {
     setBusy(true);
@@ -50,34 +59,13 @@ export function SyncSection({ s }: { s: Snapshot }) {
               : t.sync.error(s.sync!.error)}
           </p>
           {!s.moving && s.sync!.state !== "ok" && <button className="btn" onClick={() => void syncNow()}>{t.sync.again}</button>}
-          <p>{t.sync.here(tasksCats(s.tasks.length, s.cats.length, s.shop.length).join(", "))}</p>
+          <p>{t.sync.here(contents(s).join(", "))}</p>
           <p className="hint">{t.sync.others}</p>
-          <CodeBox shown={shown} setShown={setShown} hint={t.sync.codeHint} />
-          {msg && <p role="status">{msg}</p>}
-          <details>
-            <summary>{t.common.more}</summary>
-            {ask ? (
-              <>
-                <p data-busy>{ASK[ask].text}{ask === "remove" && s.ring && t.sync.removeRing}</p>
-                <div className="chips">
-                  <button className="btn main" disabled={busy} onClick={() => void act(ASK[ask].run, ASK[ask].ok, t.common.wait).then(() => ask === "change" && setShown(true))}>{ASK[ask].yes}</button>
-                  <button className="btn" disabled={busy} onClick={() => setAsk(null)}>{t.common.cancel}</button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p>{t.sync.lost}</p>
-                <button className="btn" onClick={() => { setAsk("change"); setMsg(""); }}>{t.sync.change}</button>
-                <div className="chips">
-                  <button className="btn" onClick={() => { setAsk("leave"); setMsg(""); }}>{t.sync.leave}</button>
-                  <button className="btn" onClick={() => { setAsk("remove"); setMsg(""); }}>{t.sync.remove}</button>
-                </div>
-              </>
-            )}
-          </details>
+          <CodeBox shown={shown} setShown={setShown} hint={hasPassword() ? t.sync.codeHintPassword : t.sync.codeHint} />
+          <PasswordBox busy={busy} act={(fn, ok) => void act(fn, ok, t.common.wait).then(() => setShown(true))} />
         </>
       ) : join ? (
-        <Join busy={busy} onCode={(code) => void act(async () => { await joinSync(code); setShown(false); }, t.sync.joined, t.sync.joining)} onClose={() => { setJoin(false); setMsg(""); }} />
+        <Join busy={busy} onCode={(code, password) => void act(async () => { await joinSync(code, password); setShown(false); }, t.sync.joined, t.sync.joining)} onClose={() => { setJoin(false); setMsg(""); }} />
       ) : (
         <>
           {s.sync?.error && <p className="error" role="alert">{s.sync.error}</p>}
@@ -100,40 +88,179 @@ export function SyncSection({ s }: { s: Snapshot }) {
           )}
         </>
       )}
-      {!on && msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{msg}</p>}
+      <details>
+        <summary>{t.common.more}</summary>
+        {ask ? (
+          <>
+            <p data-busy>{ASK[ask].text}{ask === "remove" && s.ring && t.sync.removeRing}</p>
+            <div className="chips">
+              <button className={ask === "erase" ? "btn danger" : "btn main"} disabled={busy} onClick={() => void act(ASK[ask].run, ASK[ask].ok, t.common.wait).then(() => ask === "change" && setShown(true))}>{ASK[ask].yes}</button>
+              <button className="btn" disabled={busy} onClick={() => setAsk(null)}>{t.common.cancel}</button>
+            </div>
+          </>
+        ) : (
+          <>
+            {on && (
+              <>
+                <p>{t.sync.lost}</p>
+                <button className="btn" onClick={() => choose("change")}>{t.sync.change}</button>
+              </>
+            )}
+            <div className="chips">
+              {on && <button className="btn" onClick={() => choose("leave")}>{t.sync.leave}</button>}
+              {on && <button className="btn" onClick={() => choose("remove")}>{t.sync.remove}</button>}
+              <button className="btn danger" onClick={() => choose("erase")}>{t.sync.erase}</button>
+            </div>
+          </>
+        )}
+      </details>
     </section>
+  );
+}
+
+/**
+ * Пароль к коду. Задать, сменить и убрать его — значит сменить код: остальные устройства подключают заново.
+ * Новый код заготовлен заранее: форма отдаёт браузеру код как имя и пароль как пароль, и он предложит их сохранить
+ */
+function PasswordBox({ busy, act }: { busy: boolean; act: (fn: () => Promise<void>, ok: string) => void }) {
+  const [open, setOpen] = useState<"set" | "remove" | null>(null);
+  const [next, setNext] = useState("");
+  const [pw, setPw] = useState("");
+  const [again, setAgain] = useState("");
+  const [why, setWhy] = useState("");
+  const on = hasPassword();
+  const start = (x: "set" | "remove") => { setOpen(x); setNext(newCode()); setPw(""); setAgain(""); setWhy(""); };
+  if (!open) return (
+    <>
+      {on && <p>{t.sync.passwordOn}</p>}
+      <div className="chips">
+        <button className="btn" onClick={() => start("set")}>{on ? t.sync.passwordChange : t.sync.passwordAdd}</button>
+        {on && <button className="btn" onClick={() => start("remove")}>{t.sync.passwordRemove}</button>}
+      </div>
+    </>
+  );
+  if (open === "remove") return (
+    <div className="restore" data-busy>
+      <p>{t.sync.passwordRemoveText}</p>
+      <div className="chips">
+        <button className="btn main" disabled={busy} onClick={() => act(async () => { await changeCode("", next); setOpen(null); }, t.sync.passwordGone)}>{t.sync.passwordRemove}</button>
+        <button className="btn" disabled={busy} onClick={() => setOpen(null)}>{t.common.cancel}</button>
+      </div>
+    </div>
+  );
+  const submit = () => {
+    if (pw.length < MIN_PASSWORD) return setWhy(t.sync.passwordShort(MIN_PASSWORD));
+    if (pw !== again) return setWhy(t.sync.passwordDiffer);
+    setWhy("");
+    act(async () => {
+      await changeCode(pw, next);
+      // Chrome сохраняет по просьбе; Safari и Firefox сами заметят исчезнувшую форму с паролем
+      const W = window as unknown as { PasswordCredential?: new (x: { id: string; password: string; name: string }) => Credential };
+      if (W.PasswordCredential && navigator.credentials?.store) await navigator.credentials.store(new W.PasswordCredential({ id: formatCode(next), password: pw, name: keepName() })).catch(() => {});
+      setOpen(null);
+    }, t.sync.passwordDone);
+  };
+  return (
+    <form className="restore password" data-busy onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <p>{t.sync.passwordText}</p>
+      <input className="unseen" type="text" name="username" autoComplete="username" value={formatCode(next)} readOnly tabIndex={-1} aria-hidden="true" />
+      <input type="password" name="new-password" autoComplete="new-password" aria-label={t.sync.password} placeholder={t.sync.password} value={pw} onChange={(e) => setPw(e.target.value)} />
+      <input type="password" autoComplete="new-password" aria-label={t.sync.passwordAgain} placeholder={t.sync.passwordAgain} value={again} onChange={(e) => setAgain(e.target.value)} />
+      {why && <p className="error" role="alert">{why}</p>}
+      <div className="chips">
+        <button className="btn main" disabled={busy || !pw}>{on ? t.sync.passwordChange : t.sync.passwordAdd}</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => setOpen(null)}>{t.common.cancel}</button>
+      </div>
+    </form>
   );
 }
 
 /** Код показываем только по нажатию: экран могут увидеть посторонние */
 export function CodeBox({ shown, setShown, hint }: { shown: boolean; setShown: (x: boolean) => void; hint: string }) {
+  const code = accessCode();
+  // Скрытый код той же длины и с теми же дефисами: шрифт моноширинный, ничего не сдвигается
   return (
     <>
-      {shown && (
-        <>
-          <p className="code">{accessCode()}</p>
-          <p className="hint">{hint}</p>
-        </>
-      )}
+      <div className="code-line">
+        <p className="code">{shown ? code : code.replace(/[^-]/g, "•")}</p>
+        <button className="eye" onClick={() => setShown(!shown)} aria-label={shown ? t.sync.hide : t.sync.show} title={shown ? t.sync.hide : t.sync.show} aria-pressed={shown}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
+            {shown && <path d="M4 4l16 16" />}
+          </svg>
+        </button>
+      </div>
+      <p className="hint">{hint}</p>
       <div className="chips">
-        <button className="btn" onClick={() => setShown(!shown)}>{shown ? t.sync.hide : t.sync.show}</button>
-        {shown && <Copy text={accessCode()} label={t.sync.copyCode} />}
+        <Copy text={code} label={t.sync.copyCode} />
+        <Keep />
       </div>
     </>
   );
 }
 
-export function Copy({ text, label = t.common.copy }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false);
-  return <button className="btn" onClick={() => void navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 2000); })}>{done ? t.common.copied : label}</button>;
+/** Под этим именем код лежит в паролях браузера; одно имя — одна запись, новый код заменяет старый */
+const keepName = () => ["Memoreto", getSnapshot().place].filter(Boolean).join(" · ");
+
+/** «Сохранить в менеджере паролей»: отдаём код браузеру как пароль от Memoreto, а спросит человека уже он.
+ * Chrome умеет это прямо; Safari и Firefox замечают отправленную форму с паролем, которая потом исчезла — её и показываем им */
+export function Keep() {
+  const [round, setRound] = useState(0);
+  // Узнать, есть ли код в паролях уже, сайт не может: браузер на повтор молчит. Поэтому после нажатия просто подсказываем
+  const [asked, setAsked] = useState(false);
+  const save = async () => {
+    setAsked(true);
+    const W = window as unknown as { PasswordCredential?: new (x: { id: string; password: string; name: string }) => Credential };
+    if (W.PasswordCredential && navigator.credentials?.store) {
+      try { await navigator.credentials.store(new W.PasswordCredential({ id: keepName(), password: accessCode(), name: keepName() })); return; } catch { /* тогда как в Safari */ }
+    }
+    // Форма исчезает и сразу появляется снова: для браузера это «вход состоялся»
+    setTimeout(() => setRound((x) => x + 1), 0);
+  };
+  return (
+    <form key={round} className="keep" action="#" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <input className="unseen" type="text" name="username" autoComplete="username" value={keepName()} readOnly tabIndex={-1} aria-hidden="true" />
+      <input className="unseen" type="password" name="password" autoComplete="new-password" value={accessCode()} readOnly tabIndex={-1} aria-hidden="true" />
+      <button className={asked ? "btn asked" : "btn"}>{t.sync.keep}</button>
+      {asked && <small className="hint keep-hint">{t.sync.kept}</small>}
+    </form>
+  );
 }
 
-export function Join({ busy, onCode, onClose }: { busy: boolean; onCode: (code: string) => void; onClose: () => void }) {
+export function Copy({ text, label = t.common.copy, className = "btn" }: { text: string; label?: string; className?: string }) {
+  const [done, setDone] = useState(false);
+  return <button className={className} onClick={() => void navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 2000); })}>{done ? t.common.copied : label}</button>;
+}
+
+export function Join({ busy, onCode, onClose }: { busy: boolean; onCode: (code: string, password: string) => void; onClose: () => void }) {
   const [typed, setTyped] = useState("");
+  const [pw, setPw] = useState("");
+  // Код, сохранённый без пароля, браузер подставит в поле пароля: переносим его на место
+  if (!readCode(typed) && readCode(pw)) {
+    setTyped(formatCode(readCode(pw)!));
+    setPw("");
+  }
+  /** Здесь уже что-то есть: сначала говорим, что списки сложатся */
+  const [own, setOwn] = useState("");
+  const go = () => {
+    const code = readCode(typed);
+    // В коде ошибка — о ней скажет подключение; вернулись к своему же коду — складывать нечего
+    const here = code && code !== readCode(accessCode()) ? contents(getSnapshot()).filter((x) => !x.startsWith("0 ")).join(", ") : "";
+    if (here) setOwn(here); else onCode(typed, pw);
+  };
+  if (own) return (
+    <div className="restore" data-busy>
+      <p><b>{t.sync.joinOwn(own)}</b></p>
+      <p>{t.sync.joinAdds}</p>
+      <div className="chips"><button className="btn main" disabled={busy} onClick={() => { setOwn(""); onCode(typed, pw); }}>{t.sync.join}</button><button className="btn" disabled={busy} onClick={onClose}>{t.common.cancel}</button></div>
+    </div>
+  );
   return (
-    <form className="restore" onSubmit={(e) => { e.preventDefault(); onCode(typed); }}>
+    <form className="restore" onSubmit={(e) => { e.preventDefault(); go(); }}>
       <p className="hint">{t.sync.joinHint}</p>
-      <CodeInput value={typed} onChange={setTyped} label={t.sync.joinLabel} />
+      <CodeInput value={typed} onChange={setTyped} label={t.sync.joinLabel} fill="username" />
+      <input type="password" name="password" autoComplete="current-password" aria-label={t.sync.passwordJoin} placeholder={t.sync.passwordJoin} value={pw} onChange={(e) => setPw(e.target.value)} />
       <div className="chips"><button className="btn main" disabled={busy || !typed.trim()}>{t.sync.join}</button><button type="button" className="btn" disabled={busy} onClick={onClose}>{t.common.cancel}</button></div>
     </form>
   );

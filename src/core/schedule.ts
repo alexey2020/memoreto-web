@@ -5,7 +5,7 @@
  * Все моменты — миллисекунды UTC. Даты и время в правилах — местные, в часовом поясе пользователя.
  */
 
-export type RuleType = "once" | "daily" | "weekly" | "monthly";
+export type RuleType = "once" | "daily" | "weekly" | "monthly" | "yearly";
 
 export interface Interval {
   /** "HH:MM" — первое срабатывание дня */
@@ -18,7 +18,7 @@ export interface Interval {
 
 export interface Rule {
   type: RuleType;
-  /** once: дата "YYYY-MM-DD" */
+  /** once: дата "YYYY-MM-DD"; yearly: первый раз, дальше — в тот же день каждого года */
   date?: string;
   /** daily: раз в сколько дней (1 — каждый день) */
   every?: number;
@@ -93,7 +93,7 @@ export function parseTime(s: string | undefined): number | null {
 
 export const fmtMinutes = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 
-const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+export const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
 // ---------- Часовые пояса ----------
 
@@ -169,7 +169,7 @@ export class RuleError extends Error {}
 /** Проверяет и приводит к стандартному виду правило, пришедшее из формы, API или от модели. */
 export function normalizeRule(input: unknown): Rule {
   const r = (input ?? {}) as Partial<Rule>;
-  const types: RuleType[] = ["once", "daily", "weekly", "monthly"];
+  const types: RuleType[] = ["once", "daily", "weekly", "monthly", "yearly"];
   if (!types.includes(r.type as RuleType)) throw new RuleError("Неизвестный тип повтора");
   const out: Rule = { type: r.type as RuleType };
 
@@ -205,6 +205,10 @@ export function normalizeRule(input: unknown): Rule {
     if (parseDate(r.date) === null) throw new RuleError("Укажите дату");
     out.date = r.date;
     return out;
+  }
+  if (out.type === "yearly") {
+    if (parseDate(r.date) === null) throw new RuleError("Укажите дату");
+    out.date = r.date;
   }
   if (out.type === "daily") {
     const every = Math.round(Number(r.every ?? 1));
@@ -268,6 +272,13 @@ export function matchesDay(rule: Rule, day: number): boolean {
       const last = daysInMonth(p.y, p.m);
       return (rule.days ?? []).some((d) => d === p.d || (d === -1 && p.d === last));
     }
+    case "yearly": {
+      // 29 февраля в обычный год — 28-го
+      const first = parseDate(rule.date);
+      if (first === null || day < first) return false;
+      const f = dayParts(first);
+      return p.m === f.m && p.d === Math.min(f.d, daysInMonth(p.y, p.m));
+    }
   }
 }
 
@@ -281,7 +292,7 @@ function lastDay(rule: Rule): number | null {
 export function nextFire(rule: Rule, tz: string, afterMs: number): number | null {
   const slots = slotMinutes(rule);
   if (slots.length === 0) return null;
-  const first = Math.max(localDay(afterMs, tz) - 1, parseDate(rule.start) ?? -Infinity);
+  const first = Math.max(localDay(afterMs, tz) - 1, parseDate(rule.start) ?? -Infinity, rule.type === "yearly" ? parseDate(rule.date)! : -Infinity);
   const last = lastDay(rule);
   // Самый редкий повтор — раз в 365 дней или 29 февраля в monthly-правиле не бывает; 800 дней хватает с запасом.
   const limit = Math.min(first + 800, last ?? Infinity);

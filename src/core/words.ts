@@ -23,6 +23,7 @@ export function describeRule(rule: Rule): string {
   const what =
     rule.type === "once" ? dateText(parseDate(rule.date)!, true)
     : rule.type === "monthly" ? r.monthly(days)
+    : rule.type === "yearly" ? r.yearly(dateText(parseDate(rule.date)!))
     : rule.type === "daily" ? ((rule.every ?? 1) === 1 ? r.daily : r.everyDays(rule.every!))
     : days.length === 7 ? r.daily
     : days.join() === "1,2,3,4,5" ? r.weekdays
@@ -34,5 +35,5 @@ export function describeRule(rule: Rule): string {
   return what + when + end + (rule.carry ? r.carry : "");
 }
 
-/** «12 дел, 3 категории, 5 покупок» — по частям */
-export const tasksCats = (tasks: number, cats: number, shop: number) => [t.counts.tasks(tasks), t.counts.cats(cats), t.counts.shop(shop)];
+/** «12 дел, 3 категории» — по частям */
+export const tasksCats = (tasks: number, cats: number) => [t.counts.tasks(tasks), t.counts.cats(cats)];

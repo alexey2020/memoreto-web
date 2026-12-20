@@ -51,7 +51,7 @@ class_name = "Link"
 tag = "v4"
 new_sqlite_classes = ["Link"]
 
-# Сколько похвал, разборов и отзывов уже было за сутки (worker/praise.ts)
+# Сколько отзывов уже было за сутки (worker/ration.ts)
 [[durable_objects.bindings]]
 name = "RATION"
 class_name = "Ration"
@@ -72,5 +72,43 @@ namespace_id = "1002"
 simple = { limit = 5, period = 60 }
 
 # Секрет VAPID_KEY: node scripts/new-key.mjs | npx wrangler secret put VAPID_KEY
-# Секрет ANTHROPIC_API_KEY: scripts/claude-key.sh
 # Секреты FEEDBACK_TOKEN и FEEDBACK_CHAT: scripts/feedback-key.sh
+
+# ---------- Тестовая версия: npm run deploy ----------
+# Та же программа, но свой адрес, своя база, свои лимиты и секреты. Секреты задаются с --env test.
+[env.test]
+name = "memoreto-web-test"
+routes = [{ pattern = "test.memoreto.me", custom_domain = true }]
+
+[env.test.observability]
+enabled = false
+
+[[env.test.durable_objects.bindings]]
+name = "BELL"
+class_name = "Bell"
+
+[[env.test.durable_objects.bindings]]
+name = "VISITS"
+class_name = "Visits"
+
+[[env.test.durable_objects.bindings]]
+name = "SPACE"
+class_name = "Space"
+
+[[env.test.durable_objects.bindings]]
+name = "LINK"
+class_name = "Link"
+
+[[env.test.durable_objects.bindings]]
+name = "RATION"
+class_name = "Ration"
+
+[[env.test.ratelimits]]
+name = "SYNC_RATE"
+namespace_id = "1003"
+simple = { limit = 300, period = 60 }
+
+[[env.test.ratelimits]]
+name = "NEW_RATE"
+namespace_id = "1004"
+simple = { limit = 5, period = 60 }

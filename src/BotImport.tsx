@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { CodeInput } from "./CodeInput";
 import { applyImport, fetchFromBot, ImportError, planImport, type Plan } from "./core/botimport";
+import { t } from "./core/lang";
 import { dateText, tasksCats } from "./core/words";
 import { used } from "./core/usage";
 import { flushed, getSnapshot, type Snapshot } from "./core/store";
 
 const LEN = 12;
-const counts = (p: Plan) => tasksCats(p.tasks, p.cats, p.shop).filter((x) => !x.startsWith("0 ")).join(", ");
+const counts = (p: Plan) => [...tasksCats(p.tasks, p.cats), t.counts.shop(p.shop)].filter((x) => !x.startsWith("0 ")).join(", ");
 
 /** Импорт из бота. Виден только по адресу #import, пока веб-версия не открыта для всех. */
 export function BotImport({ s }: { s: Snapshot }) {

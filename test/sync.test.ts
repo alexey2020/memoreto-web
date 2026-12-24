@@ -331,7 +331,10 @@ describe("два устройства", () => {
     await a.go();
     const kv = bells.get(token)!.kv;
     expect(kv.get("endpoint")).toBe(ENDPOINT);
-    expect(kv.get("times")).toEqual([new Date(`${date}T10:30`).getTime()]);
+    // Неотмеченное переходит на следующий день и напоминает утром
+    const next = new Date(`${date}T09:00`);
+    next.setDate(next.getDate() + 1);
+    expect((kv.get("times") as number[]).slice(0, 2)).toEqual([new Date(`${date}T10:30`).getTime(), next.getTime()]);
     await a.act.toggle({ task: a.task("Врач"), slot: "1" });
     await a.go();
     expect(kv.get("times")).toEqual([]);

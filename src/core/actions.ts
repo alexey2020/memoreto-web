@@ -2,9 +2,10 @@
 import { focusQuarter, IN_FOCUS, inFocus } from "./goals";
 import { isEvent, ONCE, slotKey, slotsOf, stacks, type Line } from "./day";
 import { backlogTop, distinct, insert, reorder } from "./order";
+import { carried } from "./carry";
 import { t } from "./lang";
-import { dayParts, fmtDay, fmtMinutes, localDay, localMinutes, matchesDay, parseDate, weekStart, type Rule } from "./schedule";
-import { copies, getSnapshot, newId, setNotice, TZ, write as save } from "./store";
+import { dayParts, fmtDay, fmtMinutes, localDay, localMinutes, localToUtc, matchesDay, parseDate, weekStart, type Rule } from "./schedule";
+import { copies, getSnapshot, newId, saveShared, setNotice, TZ, write as save } from "./store";
 import { featuresOf, used } from "./usage";
 import { snoozeKey } from "./wake";
 import { dateText, describeRule, weekRange } from "./words";
@@ -31,22 +32,23 @@ export function dayName(day: number, today: number): string {
   return dateText(day, dayParts(day).y !== dayParts(today).y);
 }
 
-/** «завтра в 09:00», «на неделе», «в бэклоге», «По пн в 09:00» */
-export function whenText(rule: Rule, today: number): string {
+/** «завтра в 09:00», «на неделе», «в бэклоге», «По пн в 09:00»; с концом события — «завтра в 10:00–19:00» */
+export function whenText(rule: Rule, today: number, end?: string): string {
+  const till = end && rule.times?.length === 1 ? `–${end}` : "";
   if (rule.backlog) return t.when.backlog;
   if (rule.week) return parseDate(rule.date)! <= weekStart(today) ? t.when.thisWeek : t.when.week(weekRange(parseDate(rule.date)!));
-  if (rule.type !== "once") return describeRule(rule);
-  return dayName(parseDate(rule.date)!, today) + (rule.times ? t.rule.times(rule.times) : "") + (rule.carry ? t.rule.carry : "");
+  if (rule.type !== "once") return describeRule(rule) + till;
+  return dayName(parseDate(rule.date)!, today) + (rule.times ? t.rule.times(rule.times) + till : "");
 }
 
 /** Несколько дел разом. first — номер первого, если он нужен заранее */
-export function addTasks(list: { title: string; rule: Rule }[], cat?: string, first = newId(), goal?: string) {
+export function addTasks(list: { title: string; rule: Rule; end?: string }[], cat?: string, first = newId(), goal?: string, block?: string) {
   // Просим браузер не выбрасывать наши данные при нехватке места
   void navigator.storage?.persist?.().catch(() => {});
   const at = Date.now();
   const tops = backlogTop(getSnapshot().tasks, list.length);
   const saved = write(
-    list.map(({ title, rule }, i) => [i ? newId() : first, { k: "task", title: title.slice(0, 300), rule, est: null, created: at + i, ...(rule.backlog && { pos: tops[i] }), ...(cat && { cat }), ...(goal && { goal }) }]),
+    list.map(({ title, rule, end }, i) => [i ? newId() : first, { k: "task", title: title.slice(0, 300), rule: end ? rule : carried(rule, nowParts().day), est: null, ...(end && { event: true, end }), created: at + i, ...(rule.backlog && { pos: tops[i] }), ...(cat && { cat }), ...(goal && { goal }), ...(block && { block }) }]),
   );
   // После записи: первое дело закрывает приветствие, а до этого ничего не считаем
   if (list.length > 1) used("many");
@@ -60,7 +62,7 @@ export const editTask = (task: WithId<Task>, patch: Partial<Task>) => write([[ta
 export function setEvent(task: WithId<Task>, on: boolean, late = false) {
   const r = task.rule;
   const today = on && (r.week || r.backlog || (late && r.type === "once"));
-  return write([[task.id, { ...plain(task), event: on || undefined, ...(today && { rule: onDay(r, nowParts().day), pos: r.backlog ? undefined : task.pos }) }]]);
+  return write([[task.id, { ...plain(task), event: on || undefined, ...(!on && { rule: carried(r, nowParts().day) }), ...(today && { rule: onDay(r, nowParts().day), pos: r.backlog ? undefined : task.pos }) }]]);
 }
 
 /** Поставить дело в видимом списке на место to */
@@ -73,13 +75,13 @@ export function moveTask(list: WithId<Task>[], id: string, to: number) {
   if (changes.length) void save(changes);
 }
 
-/** «Жду» или нет — переложили в блок «Жду» или из него. spot — место в списке, куда положили */
-export function setWaiting(task: WithId<Task>, wait: boolean, spot?: { list: WithId<Task>[]; to: number }) {
+/** Переложили в другой блок того же дня: patch — что от этого меняется в деле, spot — место в списке, куда положили */
+export function place(task: WithId<Task>, patch: Partial<Task>, spot?: { list: WithId<Task>[]; to: number }) {
   const now = new Map(getSnapshot().tasks.map((x) => [x.id, x]));
   if (!now.has(task.id)) return;
   const [rows, at] = spot ? distinct(spot.list, task.id, spot.to) : [];
   const places = new Map(rows && insert(rows.flatMap((x) => now.get(x.id) ?? []), task.id, at!));
-  const changes: [string, Data][] = [[task.id, { ...plain(now.get(task.id)!), est: wait ? 0 : null, pos: places.get(task.id) ?? task.pos }]];
+  const changes: [string, Data][] = [[task.id, { ...plain(now.get(task.id)!), ...patch, pos: places.get(task.id) ?? task.pos }]];
   for (const [id, pos] of places) if (id !== task.id) changes.push([id, { ...plain(now.get(id)!), pos }]);
   write(changes);
 }
@@ -110,6 +112,8 @@ export function schedule(task: WithId<Task>, rule: Rule, spot?: { list: WithId<T
   if (!getSnapshot().tasks.some((x) => x.id === task.id)) return Promise.resolve();
   // В бэклог — наверх; из бэклога — на обычное место по времени создания
   const pos = !!rule.backlog === !!task.rule.backlog ? task.pos : rule.backlog ? backlogTop(getSnapshot().tasks)[0] : undefined;
+  // Дело получило день или перестало повторяться — перенос включён, как у нового
+  if (!isEvent(task) && (task.rule.week || task.rule.backlog || task.rule.type !== "once")) rule = carried(rule, nowParts().day);
   const now = new Map(getSnapshot().tasks.map((x) => [x.id, x]));
   const [rows, at] = spot ? distinct(spot.list, task.id, spot.to) : [];
   const places = new Map(rows && insert(rows.flatMap((x) => now.get(x.id) ?? []), task.id, at!));
@@ -123,6 +127,35 @@ export function schedule(task: WithId<Task>, rule: Rule, spot?: { list: WithId<T
   changes.push(...copies("mark", task.id, ONCE).map((id): [string, Data] => [id, { k: "gone" }]));
   changes.push(...dropSnoozes(task.id));
   return write(changes);
+}
+
+export type Repeat = "once" | "daily" | "days" | "weekly" | "monthly" | "yearly";
+
+/** Сменить повтор из карточки. Считаем от дня, на котором дело стоит, а не от сегодня: оно остаётся на своём месте, и карточка не закрывается */
+export function setRepeat({ task, slot }: Pick<Line, "task" | "slot">, kind: Repeat) {
+  const r = task.rule;
+  const today = nowParts().day;
+  const day = r.week || r.backlog ? today : parseDate(r.type === "once" ? r.date : task.moved?.[slot] ?? slot.slice(0, 10)) ?? today;
+  const date = fmtDay(day);
+  const base: Partial<Rule> = { ...(r.times?.length ? { times: r.times } : { allDay: true }), ...(r.carry && (r.type !== "once" || kind === "once") && { carry: true }) };
+  const rules: Record<Repeat, Rule> = {
+    once: { type: "once", date, ...base },
+    daily: { type: "daily", every: 1, ...base },
+    days: { type: "daily", every: 2, start: date, ...base },
+    weekly: { type: "weekly", days: [dayParts(day).wd], ...base },
+    monthly: { type: "monthly", days: [dayParts(day).d], ...base },
+    yearly: { type: "yearly", date, ...base },
+  };
+  const extra: Partial<Task> = {};
+  // Разовое дело записали на прошедшее время, а повтор раньше записи не показываем: считаем записанным с того дня, место в списке прежнее
+  if (r.type === "once" && kind !== "once" && !isEvent(task) && localToUtc(day, slotsOf(task)[0] ?? 24 * 60 - 1, TZ) < task.created) {
+    extra.created = localToUtc(day, 0, TZ);
+    extra.pos = task.pos ?? task.created;
+  }
+  const rule = rules[kind];
+  // Просроченное стояло на сегодня. У повтора переноса нет, но этот раз остаётся здесь же
+  if (r.type === "once" && r.carry && kind !== "once" && !isEvent(task) && day < today && !matchesDay(rule, today)) extra.moved = { [slotKey(day, slotsOf({ ...task, rule }).at(-1) ?? null)]: fmtDay(today) };
+  return schedule(task, rule, undefined, extra);
 }
 
 /** Перенести разовое дело целиком на день. Время сохраняется. */
@@ -191,6 +224,19 @@ export const saveCategory = (id: string, name: string, color: string, created = 
 export function removeCategory(id: string) {
   const used = getSnapshot().tasks.filter((x) => x.cat === id);
   return write([[id, { k: "gone" }], ...used.map((x): [string, Data] => [x.id, { ...plain(x), cat: undefined }])]);
+}
+
+export const saveBlock = (id: string, name: string, created = Date.now()) => write([[id, { k: "block", name, created }]]);
+/** Дела остаются: без блока они стоят в «В течение дня» */
+export function removeBlock(id: string) {
+  const own = getSnapshot().tasks.filter((x) => x.block === id);
+  return write([[id, { k: "gone" }], ...own.map((x): [string, Data] => [x.id, { ...plain(x), block: undefined }])]);
+}
+/** Поставить блок дня на место to среди всех */
+export function moveBlock(id: string, to: number) {
+  const order = getSnapshot().order.filter((x) => x !== id);
+  order.splice(to, 0, id);
+  void saveShared({ order });
 }
 
 // ---------- Цели ----------

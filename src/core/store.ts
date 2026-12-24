@@ -1,11 +1,13 @@
 /** Хранилище: в IndexedDB лежит только шифротекст, расшифрованное живёт в памяти открытой страницы. */
 import { detect, lang, t, useLang, type Lang } from "./lang";
+import { blockOrder } from "./blocks";
 import { byPlace } from "./order";
 import { authToken, codeOf, dataKey, formatCode, fromBase64, newCode, newId, open, seal, toBase64, withPassword } from "./crypto";
 import { snoozeKey } from "./wake";
 import { merge, same } from "./merge";
+import type { Spot } from "./sun";
 import { checkCopy, kindNames, openCopyPage, readOpenCopy, type Checked, type OpenCopy } from "./opencopy";
-import { SETTINGS_ID, type Category, type Data, type Goal, type Mark, type Note, type Ring, type Shared, type ShopItem, type Snooze, type Task, type WithId } from "./types";
+import { SETTINGS_ID, type Block, type Category, type Data, type Goal, type Mark, type Note, type Ring, type Shared, type ShopItem, type Snooze, type Task, type WithId } from "./types";
 
 /** Часы этого устройства */
 export const DEVICE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -29,6 +31,14 @@ export interface Snapshot {
   error: string;
   tasks: WithId<Task>[];
   cats: WithId<Category>[];
+  /** Свои блоки дня */
+  blocks: WithId<Block>[];
+  /** Все блоки дня, встроенные и свои, сверху вниз (blocks.ts) */
+  order: string[];
+  /** Цели на экране дня скрыты */
+  hideGoals: boolean;
+  /** Старым делам перенос уже включали (carry.ts) */
+  carried: boolean;
   shop: WithId<ShopItem>[];
   goals: WithId<Goal>[];
   /** Новые сверху */
@@ -53,8 +63,14 @@ export interface Snapshot {
   saveCode: boolean;
   /** Анонимная статистика (usage.ts) */
   stats: boolean;
+  /** Показывать фазы Луны, равноденствия и солнцестояния, общая настройка */
+  moon: boolean;
+  /** Разбирать ли сроки в поле нового дела */
+  autoParse: boolean;
   /** Как человек назвал этот Memoreto; пусто — никак */
   place: string;
+  /** Место для рассвета и заката, только на этом устройстве; null — выключено */
+  spot: Spot | null;
   ring: Ring | null;
   /** Когда последний раз пришла проверка «Send test event» */
   ringTested: number;
@@ -79,8 +95,10 @@ const pending = new Set<{ changes: [string, Data][] }>();
 let version = 0;
 let hints: Screen[] = [];
 let saveCode = false;
+/** Место прежних версий: лежало только на этом устройстве. При запуске переезжает в общие настройки */
+let legacySpot: Spot | null = null;
 let queue: Promise<unknown> = Promise.resolve();
-let snap: Snapshot = { status: "loading", error: "", tasks: [], cats: [], shop: [], goals: [], notes: [], marks: new Map(), snoozes: new Map(), bell: null, sync: null, moving: null, morning: null, zone: null, stats: true, hints: [], saveCode: false, place: "", ring: null, ringTested: 0, version: 0, notice: null };
+let snap: Snapshot = { status: "loading", error: "", tasks: [], cats: [], blocks: [], order: blockOrder(undefined, []), hideGoals: false, carried: false, shop: [], goals: [], notes: [], marks: new Map(), snoozes: new Map(), bell: null, sync: null, moving: null, morning: null, zone: null, stats: true, moon: false, autoParse: false, hints: [], saveCode: false, place: "", spot: null, ring: null, ringTested: 0, version: 0, notice: null };
 const listeners = new Set<() => void>();
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("memoreto");
 
@@ -90,6 +108,7 @@ export const getSnapshot = () => snap;
 function emit(patch: Partial<Snapshot> = {}) {
   const tasks: WithId<Task>[] = [];
   const cats: WithId<Category>[] = [];
+  const blocks: WithId<Block>[] = [];
   const shop: WithId<ShopItem>[] = [];
   const goals: WithId<Goal>[] = [];
   const notes: WithId<Note>[] = [];
@@ -98,15 +117,22 @@ function emit(patch: Partial<Snapshot> = {}) {
   let morning: number | null = null;
   let zone: string | null = null;
   let stats = true;
+  let moon = false;
+  let autoParse = false;
+  let order: unknown;
+  let hideGoals = false;
+  let carried = false;
+  let spot: Spot | null = null;
   let place = "";
   let ring: Ring | null = null;
   for (const [id, data] of entries) {
     if (data.k === "task") tasks.push({ ...data, id });
     else if (data.k === "cat") cats.push({ ...data, id });
+    else if (data.k === "block") blocks.push({ ...data, id });
     else if (data.k === "shop") shop.push({ ...data, id });
     else if (data.k === "goal") goals.push({ ...data, id });
     else if (data.k === "note") notes.push({ ...data, id });
-    else if (data.k === "set") (morning = data.morning ?? null), (stats = data.stats ?? true), (place = data.place ?? ""), (zone = data.zone && knownZone(data.zone) ? data.zone : null);
+    else if (data.k === "set") (morning = data.morning ?? null), (stats = data.stats ?? true), (moon = data.moon ?? false), (autoParse = data.autoParse ?? false), (order = data.order), (hideGoals = data.hideGoals ?? false), (carried = data.carried ?? false), (spot = validSpot(data.spot)), (place = data.place ?? ""), (zone = data.zone && knownZone(data.zone) ? data.zone : null);
     else if (data.k === "ring") ring = data;
     else if (data.k === "snooze") {
       // С двух устройств может прийти по записи об одном и том же: показываем одну, снимаем все (copies)
@@ -119,7 +145,7 @@ function emit(patch: Partial<Snapshot> = {}) {
     }
   }
   const byAge = (a: { created: number; id: string }, b: { created: number; id: string }) => a.created - b.created || a.id.localeCompare(b.id);
-  snap = { ...snap, tasks: tasks.sort(byPlace), cats: cats.sort(byAge), shop: shop.sort(byAge), goals: goals.sort(byPlace), notes: notes.sort((a, b) => byAge(b, a)), marks, snoozes, morning, zone, stats, hints, saveCode, place, ring, version, ...patch };
+  snap = { ...snap, tasks: tasks.sort(byPlace), cats: cats.sort(byAge), blocks: blocks.sort(byAge), order: blockOrder(order, blocks), hideGoals, carried, shop: shop.sort(byAge), goals: goals.sort(byPlace), notes: notes.sort((a, b) => byAge(b, a)), marks, snoozes, morning, zone, stats, moon, autoParse, hints, saveCode, place, spot, ring, version, ...patch };
   TZ = zone ?? DEVICE_TZ;
   listeners.forEach((fn) => fn());
 }
@@ -160,6 +186,7 @@ async function load() {
   // Отметка прежних версий: приветствие закрыли
   const met = (await result(meta.get("greeted"))) as boolean | undefined;
   saveCode = !!(await result(meta.get("saveCode")));
+  const where = (await result(meta.get("spot"))) as Bytes | undefined;
   const rows = (await result(tx.objectStore("records").getAll())) as Row[];
   // Новый человек тот, у кого здесь ещё ничего нет, кроме, может быть, настроек. Запоминаем: первое дело подсказки не закрывает
   hints = shown ?? (met ?? rows.some((r) => r.id !== SETTINGS_ID) ? [] : [...SCREENS]);
@@ -171,10 +198,13 @@ async function load() {
     // Фоновая часть живёт дольше страницы: расшифрованное и ключ забываем и там
     key = undefined!;
     entries = new Map();
+    legacySpot = null;
     version++;
     return;
   }
   key = await dataKey(code);
+  // Не прочиталось — просто выключено: место всегда можно узнать снова
+  legacySpot = where ? await open<Spot>(key, "spot", 1, where).catch(() => null) : null;
   const list = await Promise.all(rows.map(async (r) => [r.id, await open<Data>(key, r.id, r.rev, r.blob)] as const));
   entries = new Map(list);
   for (const p of pending) for (const [id, data] of p.changes) entries.set(id, data);
@@ -215,6 +245,9 @@ export async function start() {
     }
   }
   emit({ status: isLocked(code) ? "locked" : "ready" });
+  if (isLocked(code)) return;
+  await moveLegacySpot().catch(console.error);
+  await moveCatBlocks().catch(console.error);
 }
 
 /** Блокировку включили или сняли в другой вкладке. Странице проще всего открыться заново: в памяти ничего не останется */
@@ -531,6 +564,7 @@ export function switchCode(next: string, state: SyncState, skip: string[] = []):
         if (data.k === "gone" || skip.includes(r.id)) continue;
         rows.push({ id: r.id, rev: 1, at: r.at, blob: await seal(nextKey, r.id, 1, data) });
       }
+      const where = legacySpot && (await seal(nextKey, "spot", 1, legacySpot));
       const tx = db!.transaction(["records", "meta"], "readwrite");
       const finished = done(tx);
       const st = tx.objectStore("records");
@@ -546,6 +580,7 @@ export function switchCode(next: string, state: SyncState, skip: string[] = []):
         for (const r of rows) st.put(r);
         tx.objectStore("meta").put(next, "code");
         tx.objectStore("meta").put(state, "sync");
+        if (where) tx.objectStore("meta").put(where, "spot");
       }
       await finished;
       if (!clash) break;
@@ -583,6 +618,40 @@ export async function setHint(screen: Screen, show: boolean) {
   channel?.postMessage(0);
 }
 
+/** Место для рассвета и заката, общее для всех устройств; null — забыть его */
+export const setSpot = (next: Spot | null) => saveShared({ spot: next ?? undefined });
+export const setAutoParse = (on: boolean) => saveShared({ autoParse: on });
+export const setHideGoals = (on: boolean) => saveShared({ hideGoals: on || undefined });
+
+/** Место из чужих данных проверяем: сломанное — как будто его нет */
+const validSpot = (x: unknown): Spot | null => {
+  const s = x as Spot | undefined;
+  return s && Number.isFinite(s.lat) && Number.isFinite(s.lon) && Math.abs(s.lat) <= 90 && Math.abs(s.lon) <= 180 ? { lat: s.lat, lon: s.lon } : null;
+};
+
+/** Место, которое прежние версии хранили только здесь, — в общие настройки. Если общее уже есть, оно главнее */
+/**
+ * На тестовой версии 22–24.12.2026 блоком дня становилась категория. Теперь блок — сам по себе: заводим его под тем же именем,
+ * дела остаются в нём и в своей категории. Номер блока — из номера категории, чтобы два устройства не завели два.
+ */
+async function moveCatBlocks() {
+  const old = snap.cats.filter((c) => (c as { block?: boolean }).block);
+  if (!old.length) return;
+  const blockId = (cat: string) => `b10c${cat.slice(4)}`;
+  await write([
+    ...old.flatMap(({ id, name, color, created }): [string, Data][] => [[id, { k: "cat", name, color, created }], [blockId(id), { k: "block", name, created }]]),
+    ...snap.tasks.filter((x) => !x.block && old.some((c) => c.id === x.cat)).map(({ id, ...x }): [string, Data] => [id, { ...x, block: blockId(x.cat!) }]),
+  ]);
+}
+
+async function moveLegacySpot() {
+  const old = legacySpot;
+  if (!old) return;
+  if (!snap.spot) await setSpot(old);
+  legacySpot = null;
+  await setLocal("spot", undefined);
+}
+
 /** Просьба сохранить код не пропадает ни от первого дела, ни от перезагрузки — только по кнопке */
 export async function askToSaveCode(ask: boolean) {
   saveCode = ask;
@@ -609,7 +678,8 @@ export const lockedNow = async () => isLocked(await getLocal<string>("code"));
 export async function makeBackup(): Promise<string> {
   await queue;
   const at = await rowsOf();
-  const records = [...entries].filter(([, d]) => d.k !== "gone" && d.k !== "ring").map(([id, data]) => ({ id, at: at.get(id)?.at ?? Date.now(), data }));
+  // Файл не зашифрован: места в нём нет, его всегда можно узнать снова
+  const records = [...entries].filter(([, d]) => d.k !== "gone" && d.k !== "ring").map(([id, data]) => ({ id, at: at.get(id)?.at ?? Date.now(), data: data.k === "set" ? { ...data, spot: undefined } : data }));
   const copy: OpenCopy = { app: "memoreto", open: 1, made: new Date().toISOString(), names: kindNames(), records };
   return openCopyPage(snap, copy, TZ);
 }
@@ -630,14 +700,19 @@ export function readBackup(text: string): Checked {
 export async function restoreBackup(copy: Checked): Promise<number> {
   const next = newCode();
   const nextKey = await dataKey(next);
-  return replaceAll(next, await Promise.all(copy.records.map(async ({ id, at, data }) => ({ id, rev: 1, at, blob: await seal(nextKey, id, 1, data) }))));
+  // В копии места нет: нынешнее остаётся
+  const records = copy.records.map((r) => (r.id === SETTINGS_ID && r.data.k === "set" && snap.spot && !r.data.spot ? { ...r, data: { ...r.data, spot: snap.spot } } : r));
+  if (snap.spot && !records.some((r) => r.id === SETTINGS_ID)) records.push({ id: SETTINGS_ID, at: Date.now(), data: { k: "set", spot: snap.spot } });
+  return replaceAll(next, await Promise.all(records.map(async ({ id, at, data }) => ({ id, rev: 1, at, blob: await seal(nextKey, id, 1, data) }))));
 }
 
 /** Заменить всё содержимое. Сюда доходят только проверенные записи */
 async function replaceAll(next: string, rows: Row[]): Promise<number> {
   await queue;
+  const where = legacySpot && (await seal(await dataKey(next), "spot", 1, legacySpot));
   const tx = db!.transaction(["meta", "records"], "readwrite");
   const finished = done(tx);
+  if (where) tx.objectStore("meta").put(where, "spot");
   tx.objectStore("records").clear();
   for (const r of rows) tx.objectStore("records").put(r);
   tx.objectStore("meta").put(next, "code");

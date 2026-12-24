@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Clamp } from "./Clamp";
 import { NoteField } from "./NoteField";
 import { takeWanted } from "./FocusGoals";
 import { AddBar, NoticeLine } from "./AddBar";
@@ -121,7 +122,7 @@ function Row({ goal, s, now, open, grip, onOpen }: { goal: WithId<Goal>; s: Snap
               {inFocus(goal) && next && <small className="next">{t.goals.step(next.line.task.title, stepWhen(next, now.day))}</small>}
               {inFocus(goal) && goal.year === dayParts(now.day).y && p.idle && <small className="ask">{t.goals.ask}</small>}
               {steps && <small>{steps}</small>}
-              {goal.note && <small className="peek">{goal.note}</small>}
+              {goal.note && <Clamp className="peek" text={goal.note.trimEnd()} />}
             </button>
             {grip && <GripButton grip={grip} label={t.goals.move(goal.title)} />}
           </>

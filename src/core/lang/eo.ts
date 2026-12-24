@@ -8,7 +8,7 @@ const wd = ["lundo", "mardo", "merkredo", "ĵaŭdo", "vendredo", "sabato", "dima
 
 export const eo: Dict = {
   tabs: { label: "Sekcioj", day: "Taskoj", goals: "Celoj", backlog: "Iam", notes: "Notoj", settings: "Agordoj" },
-  common: { cancel: "Nuligi", add: "Aldoni", copy: "Kopii", copied: "Kopiita", more: "Pliaj agordoj", wait: "Momenton…", failed: (why) => `Ne sukcesis: ${why}.` },
+  common: { cancel: "Nuligi", add: "Aldoni", copy: "Kopii", copied: "Kopiita", more: "Pliaj agordoj", rest: "pli", wait: "Momenton…", failed: (why) => `Ne sukcesis: ${why}.` },
 
   lock: {
     lock: "Ŝlosi",
@@ -40,7 +40,9 @@ export const eo: Dict = {
     wdShort: ["Lu", "Ma", "Me", "Ĵa", "Ve", "Sa", "Di"],
     today: "hodiaŭ", tomorrow: "morgaŭ", yesterday: "hieraŭ",
     day: (d, m, y) => `${d}-a de ${months[m - 1]}${y ? ` ${y}` : ""}`,
+    monthNames: months.map((x) => x[0].toUpperCase() + x.slice(1)),
     month: (y, m) => `${months[m - 1][0].toUpperCase()}${months[m - 1].slice(1)} ${y}`,
+    short: (d, m) => `${d} ${months[m - 1].slice(0, 3)}`,
     range: (from, to, m) => `${from}–${to} de ${months[m - 1]}`,
     at: (day, time) => `${day} je ${time}`,
     list,
@@ -70,14 +72,16 @@ export const eo: Dict = {
   add: {
     label: "Nova tasko",
     day: "Kion fari kaj kiam",
+    plain: "Kion fari",
     backlog: "Kion fari iam",
     plus: "Aldoni kaj malfermi ĝian karton", noTitle: "Kaj kion fari?", added: "Aldonita",
     nag: "insiste",
   },
-  choice: { today: "Hodiaŭ", tomorrow: "Morgaŭ", week: "Ĉi-semajne", backlog: "Iam" },
+  choice: { today: "Hodiaŭ", tomorrow: "Morgaŭ", week: "Ĉi-semajne", backlog: "Iam", noDate: "sen dato" },
   day: {
-    prev: "Antaŭa tago", next: "Sekva tago", calendar: "Malfermi la kalendaron", fold: "Fermi la kalendaron", prevMonth: "Antaŭa monato", nextMonth: "Sekva monato",
+    prev: "Antaŭa tago", next: "Sekva tago", calendar: "Malfermi la kalendaron", fold: "Fermi la kalendaron", prevMonth: "Antaŭa monato", nextMonth: "Sekva monato", month: "Monato", year: "Jaro",
     busy: "estas planoj", noPlans: "Nenio estas ankoraŭ planita por ĉi tiu monato.",
+    addTo: (name) => `Aldoni taskon al la bloko ${name}`, closeAdd: "Fermi la kampon",
     events: "Eventoj", allDay: "Iam ajn dum la tago", timed: "Laŭ horo", week: "Ĉi-semajne", wait: "Atendas", done: "Faritaj",
     empty: "Nenio estas planita por ĉi tiu tago.",
   },
@@ -116,7 +120,7 @@ export const eo: Dict = {
 
   card: {
     kind: "Tasko aŭ evento", task: "Tasko", event: "Evento",
-    star: "Grava", again: "Ripetiĝas", onward: "Moviĝas al la sekva tago ĝis markita",
+    star: "Grava", again: "Ripetiĝas", onward: "Moviĝas al la sekva tago ĝis markita", stays: "Restos en ĉi tiu tago, eĉ se ne markita",
     nag: "Memorigi ĉiujn 5 minutojn, ĝis mi markos ĝin (ĝis unu horo)",
     done: (title) => `Farita: ${title}`,
     move: (title) => `Movi: ${title}`,
@@ -132,16 +136,16 @@ export const eo: Dict = {
     dontRemind: (time) => `Ne memorigi je ${time}`,
     when: "Kiam",
     estimate: "Kiom da tempo", zero: "Atendas: nenio necesas de mi, ne postulas tempon", wait: "atendas",
-    category: "Kategorio", noCat: "Sen kategorio", addCat: "+ Nova kategorio", newCat: "Nova kategorio", ok: "Preta",
-    note: "Noto", remove: "Forigi", close: "Fermi", goalIs: (title: string) => `Celo: ${title}`,
+    category: "Kategorio", block: "Bloko", noBlock: "Sen bloko", noCat: "Sen kategorio", addCat: "+ Nova kategorio", newCat: "Nova kategorio", ok: "Preta",
+    note: "Noto", remove: "Forigi", close: "Preta", goalIs: (title: string) => `Celo: ${title}`,
     removeOne: (when) => `Nur ĉi tiun, ${when}`, removeNext: "Ĉi tiun kaj ĉiujn estontajn", removeAll: "Ĉiujn, ankaŭ pasintajn",
-    repeat: "Ripeto", once: "Ne ripeti", daily: "Ĉiutage", days: "Ĉiujn kelkajn tagojn", weekly: "Laŭ semajntagoj", monthly: "Ĉiumonate", yearly: "Ĉiujare",
+    repeat: "Ripeto", once: "Ne ripeti", daily: "Ĉiutage", days: "Ĉiujn N tagojn", weekly: "Laŭ semajntagoj", monthly: "Ĉiumonate", yearly: "Ĉiujare",
     date: "Dato",
     every: ["ĉiujn ", " tagojn"], everyLabel: "Tagoj inter ripetoj",
     monthDay: ["la ", "-an"], monthDayLabel: "Tago de la monato",
     weekdays: "Semajntagoj",
     carry: "Movi al la sekva tago, ĝis mi markos ĝin",
-    moreTime: "Plia horo", addTime: "+ horo", time: "Horo", timeFormat: "HH:MM", removeTime: (time) => `Forigi ${time}`,
+    till: "ĝis", end: "Fina horo", moreTime: "Plia horo", addTime: "+ horo", time: "Horo", timeFormat: "HH:MM", removeTime: (time) => `Forigi ${time}`,
   },
 
   settings: {
@@ -150,6 +154,7 @@ export const eo: Dict = {
     language: "Lingvo · Language",
     zone: "Horzono", zoneHint: "Komuna por ĉiuj viaj aparatoj: laŭ ĝi venas memorigoj kaj komenciĝas nova tago. Vojaĝante, ŝanĝu ĝin ĉi tie.",
     cats: "Kategorioj", newCat: "Nova", addCat: "Aldoni kategorion", color: "Ŝanĝi la koloron", catName: "Nomo de la kategorio", removeCat: (name) => `Forigi la kategorion ${name}`,
+    blocks: "Blokoj de la tago", blocksHint: "La ordo de blokoj sur la taga ekrano. En larĝa fenestro «Ĉi-semajne» ĉiam staras dekstre. Taskoj kun horo ĉiam staras en «Laŭ horo».", showGoals: "montri", newBlock: "Nova", addBlock: "Aldoni blokon", blockName: "Nomo de la bloko", removeBlock: (name) => `Forigi la blokon ${name}`, moveBlock: (name) => `Movi la blokon ${name}`, blockBack: (n) => `Ĉu forigi la blokon? Ĝiaj taskoj (${n}) revenos al «Iam ajn dum la tago».`,
     backup: "Sekurkopio",
     backupHint: "Dosiero kun ĉiuj viaj taskoj, celoj kaj notoj. Vi povas legi ĝin en iu ajn retumilo, eĉ sen Memoreto, kaj restaŭri ĉion el ĝi. Ĝi ne estas ĉifrita: konservu ĝin tie, kien fremduloj ne havas aliron.",
     download: "Elŝuti sekurkopion", restore: "Restaŭri el sekurkopio",
@@ -178,6 +183,7 @@ export const eo: Dict = {
     tasks: "Taskoj laŭ tagoj", repeat: "Ripetiĝantaj taskoj",
   },
   welcome: {
+    kind: "Tasko aŭ evento", kindText: "Taskon vi faras mem kaj povas forgesi: kiam vi faris ĝin, marku ĝian rondeton. Evento okazas per si mem kaj okupas tempon: laboro, vizito ĉe kuracisto, naskiĝtago. Marki ĝin ne necesas. Ĉe tasko indiku, kiom longe ĝi daŭros; ĉe evento — ĝis kioma horo ĝi daŭras", kindEx: ": «morgaŭ laboro de 10 ĝis 19».",
     where: "Kie konserviĝas la taskoj",
     whereText: "Nur en ĉi tiu retumilo. Se vi ŝaltos sinkronigon, ili estos ankaŭ sur viaj aliaj aparatoj, kaj sur la servilo restos ĉifrita kopio: sen via kodo ne eblas legi ĝin.",
     sync: "Ŝalti sinkronigon", synced: "En ĉi tiu retumilo kaj sur la servilo, ĉifrite. Sinkronigo estas ŝaltita.",
@@ -187,6 +193,26 @@ export const eo: Dict = {
   },
   /** Кнопка «?» и карточка подсказки */
   hint: { label: "Helpo", again: "La butono «?» supre fermas kaj remalfermas ĉi tiun helpon." },
+  sun: {
+    section: "Suno kaj Luno",
+    moonTitle: "Lunfazoj, ekvinoksoj kaj solsticoj",
+    moonWhat: "Sub la monato en la kalendaro kaj en «Eventoj» de la tago, kun la ĝusta horo. Via elekto validas por ĉiuj viaj ligitaj aparatoj.",
+    new: "Novluno", first: "Unua kvarono", full: "Plenluno", last: "Lasta kvarono",
+    march: "Marta ekvinokso", june: "Junia solstico", september: "Septembra ekvinokso", december: "Decembra solstico",
+    title: "Sunleviĝo kaj sunsubiro", off: "Malŝaltitaj", on: "Ŝaltitaj",
+    what: "Horoj de sunleviĝo kaj sunsubiro sub la dato, por ajna tago. Por kalkuli ilin necesas scii, kie vi estas. La loko estas rondigita al ĉirkaŭ 10 km kaj konservata ĉifrita, kiel la taskoj. Ĝi estas komuna por ĉiuj viaj ligitaj aparatoj: vojaĝante, ĝisdatigu ĝin sur iu ajn el ili.",
+    update: "Ĝisdatigi la lokon", finding: "Mi serĉas la lokon…", updated: "La loko estas ĝisdatigita.",
+    denied: "La retumilo ne donis la lokon. Permesu al ĉi tiu paĝo uzi ĝin kaj provu denove.",
+    unknown: "Ne sukcesis trovi la lokon. Provu denove iom poste.",
+    both: (rise, set) => `Sunleviĝo je ${rise}, sunsubiro je ${set}`,
+    polarDay: "polusa tago", polarNight: "polusa nokto",
+  },
+  parse: {
+    title: "Aŭtomata analizo",
+    what: "Mem trovas en la teksto daton, horon, ripeton kaj daŭron: «morgaŭ je 10 kuracisto». Ĝi povas erari — tiam korektu la taskon en ĝia karto.",
+    off: "Malŝaltita", on: "Ŝaltita",
+    detail: "Kiam ĝi estas malŝaltita, ĉio enskribita fariĝas la nomo de la tasko. La elekto validas en ĉiuj viaj ligitaj aparatoj.",
+  },
   stats: {
     title: "Anonima statistiko",
     what: "Kiujn funkciojn oni uzas: sen nomoj de taskoj, sen nomoj de kategorioj kaj sen informoj pri vi.",

@@ -5,6 +5,7 @@ import { t } from "./core/lang";
 import { MAX_NOTE, type Note, type WithId } from "./core/types";
 import type { Snapshot } from "./core/store";
 import { useAway } from "./away";
+import { Clamp } from "./Clamp";
 import { useGrow } from "./grow";
 import { Hint } from "./Hint";
 import { NoteField } from "./NoteField";
@@ -43,7 +44,7 @@ export function Notes({ s }: { s: Snapshot }) {
 }
 
 /** Начало заметки: остальное всё равно не поместится в три строки */
-const start = (text: string) => text.replace(/^\s*\n/, "").split("\n", 5).join("\n").slice(0, 400);
+const start = (text: string) => text.replace(/^\s*\n/, "").trimEnd().split("\n", 5).join("\n").slice(0, 400);
 
 function Row({ n, open, onOpen: turn }: { n: WithId<Note>; open: boolean; onOpen: () => void }) {
   const [long, setLong] = useState(0);
@@ -53,7 +54,7 @@ function Row({ n, open, onOpen: turn }: { n: WithId<Note>; open: boolean; onOpen
   return (
     <li className={open ? "task open" : "task"}>
       <div className="row">
-        {open ? <span className="blank" aria-hidden="true" onClick={onOpen} /> : <button className="title" aria-expanded={false} onClick={onOpen}><span>{start(n.text)}</span></button>}
+        {open ? <span className="blank" aria-hidden="true" onClick={onOpen} /> : <button className="title" aria-expanded={false} onClick={onOpen}><Clamp text={start(n.text)} /></button>}
         <Copy text={n.text} className="link copy" />
         {open && <button className="fold" aria-label={t.card.fold} onClick={onOpen}>⌃</button>}
       </div>

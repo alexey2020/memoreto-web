@@ -10,6 +10,8 @@ import { SyncStart } from "./SyncStart";
 export function Welcome({ s }: { s: Snapshot }) {
   return (
     <Hint s={s} screen="day">
+      <h3>{t.welcome.kind}</h3>
+      <p>{t.welcome.kindText}{s.autoParse ? t.welcome.kindEx : "."}</p>
       <h3>{t.welcome.where}</h3>
       {!s.sync?.on && <p>{t.welcome.whereText}</p>}
       <SyncStart s={s} />

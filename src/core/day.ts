@@ -30,6 +30,10 @@ export const slotsOf = (t: Task): (number | null)[] => (t.rule.allDay ? [null] :
 
 /** Событию нужен день: с другого устройства могло прийти «на неделю» или «потом» — тогда это снова дело */
 export const isEvent = (t: Pick<Task, "event" | "rule">) => !!t.event && !t.rule.week && !t.rule.backlog;
+/** Конец события, если его можно показать: у дела его нет, а при нескольких временах непонятно, к какому он */
+export const endOf = (t: Pick<Task, "event" | "rule" | "end">) => (t.end && isEvent(t) && t.rule.times?.length === 1 ? t.end : undefined);
+/** «10:00» или «10:00–19:00» */
+export const span = (t: Pick<Task, "event" | "rule" | "end">, min: number) => { const end = endOf(t); return end ? `${fmtMinutes(min)}–${end}` : fmtMinutes(min); };
 
 export const isOpen = (t: WithId<Task>, marks: Marks) => t.rule.type !== "once" || !marks.get(t.id)?.has(ONCE);
 
@@ -179,10 +183,15 @@ export function buildDay(tasks: WithId<Task>[], marks: Marks, day: number, today
 /** Каждый день одно и то же: в обзоре такие дела заслонили бы остальные */
 const everyDay = (r: Rule) => (r.type === "daily" && (r.every ?? 1) === 1) || (r.type === "weekly" && r.days?.length === 7);
 
-/** Значки у названия: дело ещё повторится; неотмеченное само перейдёт на следующий день. Ежедневное не переходит: завтра будет свой раз */
-export const signs = (r: Rule, done: boolean) => ({
+/**
+ * Значки у названия: дело ещё повторится; неотмеченное само перейдёт на следующий день; останется в своём дне.
+ * Разовые переходят почти все, поэтому у них помечено исключение; в прошедшем дне остались только такие, и помечать нечего.
+ * Повторы, наоборот, обычно не переходят. Ежедневному и незачем: завтра будет свой раз.
+ */
+export const signs = (r: Rule, done: boolean, today: number) => ({
   again: r.type !== "once",
-  onward: !!r.carry && !done && !r.week && !r.backlog && !everyDay(r),
+  onward: !!r.carry && !done && r.type !== "once" && !everyDay(r),
+  stays: !r.carry && !done && r.type === "once" && !r.week && !r.backlog && parseDate(r.date)! >= today,
 });
 
 export interface Planned { day: number; lines: { line: Line; more: number }[] }

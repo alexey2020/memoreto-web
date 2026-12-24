@@ -6,6 +6,8 @@ export interface Task {
   note?: string;
   rule: Rule;
   cat?: string;
+  /** Свой блок на экране дня (blocks.ts). Дело со временем стоит в «По времени» и с ним */
+  block?: string;
   /** Минуты; 0 — дело на контроле; null — ещё не оценили */
   est: number | null;
   created: number;
@@ -17,6 +19,8 @@ export interface Task {
   since?: number;
   /** Событие, а не дело: отмечать нечего, стоит на своём дне. Перенос, оценка, цель и «пока не отмечу» хранятся, но не действуют (isEvent в day.ts) */
   event?: boolean;
+  /** Событие: до скольких идёт, "HH:MM". Действует, только если время начала одно; раньше начала — значит, на следующий день (endOf в day.ts) */
+  end?: string;
   /** Важное: в списке отмечено звездой */
   star?: boolean;
   /** Записано с кольца: когда пришло */
@@ -46,6 +50,8 @@ export interface Mark { k: "mark"; task: string; slot: string; at: number; /** �
 /** Напомнить об этом срабатывании ещё раз */
 export interface Snooze { k: "snooze"; task: string; slot: string; until: number }
 export interface Category { k: "cat"; name: string; color: string; created: number }
+/** Свой блок экрана дня: «Личное» */
+export interface Block { k: "block"; name: string; created: number }
 /** Заметка: текст хранится знак в знак */
 export interface Note { k: "note"; text: string; created: number }
 /** Столько знаков точно поместится в запись на сервере (LIMITS.blob в worker/space.ts) */
@@ -53,7 +59,7 @@ export const MAX_NOTE = 50_000;
 /** Покупка. Раздела больше нет, записи храним (shopnote.ts). moved — уже сложена в заметку */
 export interface ShopItem { k: "shop"; title: string; bought: boolean; created: number; moved?: boolean }
 /** Общие настройки всех устройств; запись одна, с номером SETTINGS_ID */
-export interface Shared { k: "set"; morning?: number; praise?: PraiseMode; neuro?: Neuro[]; /** Анонимная статистика; нет значения — включена */ stats?: boolean; /** Как человек назвал этот Memoreto: «Личное», «Работа» */ place?: string; /** Часовой пояс, общий для всех устройств: Europe/Luxembourg */ zone?: string }
+export interface Shared { k: "set"; morning?: number; praise?: PraiseMode; neuro?: Neuro[]; /** Анонимная статистика; нет значения — включена */ stats?: boolean; /** Как человек назвал этот Memoreto: «Личное», «Работа» */ place?: string; /** Часовой пояс, общий для всех устройств: Europe/Luxembourg */ zone?: string; /** Показывать фазы Луны, равноденствия и солнцестояния; нет значения — нет */ moon?: boolean; /** Место для рассвета и заката, округлённое примерно до 10 км; нет — рассвет и закат выключены */ spot?: { lat: number; lon: number }; /** Авторазбор фраз в поле нового дела: «завтра в 10 врач»; нет значения — выключен, всё вписанное — название */ autoParse?: boolean; /** Порядок блоков дня: встроенные имена и номера своих (blocks.ts) */ order?: string[]; /** Не показывать цели на экране дня */ hideGoals?: boolean; /** Делам, записанным до переноса по умолчанию, он уже включён (carry.ts) */ carried?: boolean }
 /** Нейропохвала и нейроразбор убраны 18.12.2026. Настройки остались в данных прежних версий: читаем, но ничего не делаем */
 export type Neuro = "praise" | "parse";
 export type PraiseMode = "off" | "sometimes" | "always";
@@ -61,7 +67,7 @@ export type PraiseMode = "off" | "sometimes" | "always";
 export interface Ring { k: "ring"; link: string; pub: string; priv: string; notify: boolean }
 /** Удалённая запись: нужна, чтобы об удалении узнали другие устройства */
 export interface Gone { k: "gone" }
-export type Data = Task | Mark | Snooze | Category | ShopItem | Goal | Note | Shared | Ring | Gone;
+export type Data = Task | Mark | Snooze | Category | Block | ShopItem | Goal | Note | Shared | Ring | Gone;
 export const SETTINGS_ID = "00000000000000000000000000000001";
 export const RING_ID = "00000000000000000000000000000002";
 /** Заметка, куда сложены покупки, — с постоянным номером, чтобы два устройства не завели две */

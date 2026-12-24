@@ -9,7 +9,7 @@ const nth = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", 
 
 export const en: Dict = {
   tabs: { label: "Sections", day: "Tasks", goals: "Goals", backlog: "Later", notes: "Notes", settings: "Settings" },
-  common: { cancel: "Cancel", add: "Add", copy: "Copy", copied: "Copied", more: "More", wait: "One moment…", failed: (why) => `That didn’t work: ${why}.` },
+  common: { cancel: "Cancel", add: "Add", copy: "Copy", copied: "Copied", more: "More", rest: "more", wait: "One moment…", failed: (why) => `That didn’t work: ${why}.` },
 
   lock: {
     lock: "Lock",
@@ -41,7 +41,9 @@ export const en: Dict = {
     wdShort,
     today: "today", tomorrow: "tomorrow", yesterday: "yesterday",
     day: (d, m, y) => `${d} ${months[m - 1]}${y ? ` ${y}` : ""}`,
+    monthNames: months,
     month: (y, m) => `${months[m - 1]} ${y}`,
+    short: (d, m) => `${d} ${months[m - 1].slice(0, 3)}`,
     range: (from, to, m) => `${from}–${to} ${months[m - 1]}`,
     at: (day, time) => `${day} at ${time}`,
     list,
@@ -71,14 +73,16 @@ export const en: Dict = {
   add: {
     label: "New task",
     day: "What to do and when",
+    plain: "What to do",
     backlog: "What to do someday",
     plus: "Add and open its card", noTitle: "And what should be done?", added: "Added",
     nag: "persistent",
   },
-  choice: { today: "Today", tomorrow: "Tomorrow", week: "This week", backlog: "Later" },
+  choice: { today: "Today", tomorrow: "Tomorrow", week: "This week", backlog: "Later", noDate: "no date" },
   day: {
-    prev: "Previous day", next: "Next day", calendar: "Open the calendar", fold: "Close the calendar", prevMonth: "Previous month", nextMonth: "Next month",
+    prev: "Previous day", next: "Next day", calendar: "Open the calendar", fold: "Close the calendar", prevMonth: "Previous month", nextMonth: "Next month", month: "Month", year: "Year",
     busy: "has plans", noPlans: "Nothing planned for this month yet.",
+    addTo: (name) => `Add a task to block ${name}`, closeAdd: "Close the field",
     events: "Events", allDay: "Any time", timed: "Scheduled", week: "This week", wait: "Waiting", done: "Done",
     empty: "Nothing planned for this day.",
   },
@@ -117,7 +121,7 @@ export const en: Dict = {
 
   card: {
     kind: "Task or event", task: "Task", event: "Event",
-    star: "Important", again: "Repeats", onward: "Moves to the next day until checked off",
+    star: "Important", again: "Repeats", onward: "Moves to the next day until checked off", stays: "Stays on this day even if not checked off",
     nag: "Remind me every 5 minutes until I check it off (up to an hour)",
     done: (title) => `Done: ${title}`,
     move: (title) => `Move: ${title}`,
@@ -133,16 +137,16 @@ export const en: Dict = {
     dontRemind: (time) => `Don’t remind me at ${time}`,
     when: "When",
     estimate: "How long it takes", zero: "Waiting: nothing needed from me, takes no time", wait: "waiting",
-    category: "Category", noCat: "No category", addCat: "+ New category", newCat: "New category", ok: "Done",
-    note: "Note", remove: "Delete", close: "Close", goalIs: (title: string) => `Goal: ${title}`,
+    category: "Category", block: "Block", noBlock: "No block", noCat: "No category", addCat: "+ New category", newCat: "New category", ok: "Done",
+    note: "Note", remove: "Delete", close: "Done", goalIs: (title: string) => `Goal: ${title}`,
     removeOne: (when) => `Only this one, ${when}`, removeNext: "This and all future ones", removeAll: "All, including past ones",
-    repeat: "Repeat", once: "Doesn’t repeat", daily: "Every day", days: "Every few days", weekly: "On days of the week", monthly: "Every month", yearly: "Every year",
+    repeat: "Repeat", once: "Doesn’t repeat", daily: "Every day", days: "Every N days", weekly: "By weekday", monthly: "Every month", yearly: "Every year",
     date: "Date",
     every: ["every ", " days"], everyLabel: "Days between repeats",
     monthDay: ["on day ", ""], monthDayLabel: "Day of the month",
     weekdays: "Days of the week",
     carry: "Move to the next day until I check it off",
-    moreTime: "One more time", addTime: "+ time", time: "Time", timeFormat: "HH:MM", removeTime: (time) => `Remove ${time}`,
+    till: "to", end: "End time", moreTime: "One more time", addTime: "+ time", time: "Time", timeFormat: "HH:MM", removeTime: (time) => `Remove ${time}`,
   },
 
   settings: {
@@ -151,6 +155,7 @@ export const en: Dict = {
     language: "Language",
     zone: "Time zone", zoneHint: "Shared by all your devices: reminders arrive and the new day starts by it. When you travel, change it here.",
     cats: "Categories", newCat: "New", addCat: "Add a category", color: "Change colour", catName: "Category name", removeCat: (name) => `Delete category ${name}`,
+    blocks: "Day blocks", blocksHint: "The order of blocks on the day screen. In a wide window “This week” is always on the right. Tasks with a time always stand in “Scheduled”.", showGoals: "show", newBlock: "New", addBlock: "Add a block", blockName: "Block name", removeBlock: (name) => `Delete block ${name}`, moveBlock: (name) => `Move block ${name}`, blockBack: (n) => `Delete the block? Its tasks (${n}) will go back to “Any time”.`,
     backup: "Backup",
     backupHint: "A file with all your tasks, goals and notes. You can read it in any browser, even without Memoreto, and restore everything from it. It is not encrypted: keep it where strangers can’t reach it.",
     download: "Download a backup", restore: "Restore from a backup",
@@ -179,6 +184,7 @@ export const en: Dict = {
     tasks: "Tasks by day", repeat: "Repeating tasks",
   },
   welcome: {
+    kind: "Task or event", kindText: "A task is something you do yourself and might forget: tick its circle when it’s done. An event happens on its own and takes up time: work, a doctor’s appointment, a birthday. There’s nothing to tick. For a task, set how long it will take; for an event, until when it lasts", kindEx: ": “tomorrow work from 10 to 19”.",
     where: "Where your tasks are kept",
     whereText: "Only in this browser. If you turn on sync, they will also be on your other devices, and the server will hold an encrypted copy that can’t be read without your code.",
     sync: "Turn on sync", synced: "In this browser and on the server, encrypted. Sync is on.",
@@ -188,6 +194,26 @@ export const en: Dict = {
   },
   /** Кнопка «?» и карточка подсказки */
   hint: { label: "Help", again: "The “?” button at the top closes this help and opens it again." },
+  sun: {
+    section: "Sun and Moon",
+    moonTitle: "Moon phases, equinoxes and solstices",
+    moonWhat: "Below the month in the calendar and in the day’s “Events”, with the exact time. Your choice applies to all your linked devices.",
+    new: "New moon", first: "First quarter", full: "Full moon", last: "Last quarter",
+    march: "March equinox", june: "June solstice", september: "September equinox", december: "December solstice",
+    title: "Sunrise and sunset", off: "Off", on: "On",
+    what: "Sunrise and sunset times under the date, for any day. Working them out takes knowing where you are. The location is rounded to about 10 km and kept encrypted, like your tasks. It is shared by all your linked devices: when travelling, update it on any of them.",
+    update: "Update location", finding: "Finding your location…", updated: "Location updated.",
+    denied: "The browser didn’t share your location. Allow this page to use it and try again.",
+    unknown: "Couldn’t find your location. Please try again a little later.",
+    both: (rise, set) => `Sunrise at ${rise}, sunset at ${set}`,
+    polarDay: "polar day", polarNight: "polar night",
+  },
+  parse: {
+    title: "Auto-parsing",
+    what: "Finds the date, time, repeat and duration in what you type: “tomorrow at 10 doctor”. It can make mistakes — then fix the task in its card.",
+    off: "Off", on: "On",
+    detail: "When it’s off, everything you type becomes the task’s name. The choice applies on all your linked devices.",
+  },
   stats: {
     title: "Anonymous statistics",
     what: "Which features people use: no task titles, no category names and nothing about you.",

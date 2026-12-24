@@ -13,7 +13,51 @@ import { dayParts, fmtDay, fmtMinutes, matchesDay, normalizeRule, parseDate, slo
 export type { Now };
 // Минус перед числом — не маркер: «-5.85$» — сумма
 const BULLET = /^\s*(?:(?:[-–—](?!\d)|[•*·▪◦●☐☑✓✔⬜✅])\s*|\d{1,3}[.)]\s+|\[[ xXхХ]?\]\s*)/u;
-export interface Parsed { title: string; rule: Rule | null; /** Срока нет, но сказано «до отметки»: дело встанет на открытый день с переносом */ carry?: boolean }
+export interface Parsed {
+  title: string; rule: Rule | null;
+  /** Срока нет, но сказано «до отметки»: дело встанет на открытый день с переносом */ carry?: boolean;
+  /** «С 10 до 19»: это событие, вот его конец */ end?: string;
+}
+
+/**
+ * Промежуток времени: «с 10 до 19», «from 10 to 7 pm» — нет, только часы: «from 10 to 19», «de 10 ĝis 19», «10:00–19:00».
+ * «10–19» без слов — только при дате или дне недели и не раньше 6 утра: «2–3 банки» — не время.
+ */
+const RANGE = /(?<![\p{L}\d:.,])(?:(с|со|from|de) )?(\d{1,2})(?::(\d{2}))? ?(?:(до|по|to|till|until|ĝis|gxis)|[-–—]) ?(\d{1,2})(?::(\d{2}))?(?![\p{L}\d:.,]|[-–—]\d)/iu;
+const AT: Record<string, string> = { ru: "в", en: "at", eo: "je" };
+
+/** «В 10 работа до 19»: начало сказано отдельно, конец — последним в фразе */
+const TILL = /(?<![\p{L}\d])(?<![\d:.] )(?:до|till|until|ĝis|gxis) (\d{1,2})(?::(\d{2}))?(?= ?[.!]?$)/iu;
+
+function till(input: string, now: Now): Parsed | null {
+  const m = TILL.exec(input);
+  if (!m || Number(m[1]) > 24 || Number(m[2] ?? 0) > 59) return null;
+  const p = parsePhrase(`${input.slice(0, m.index)}${input.slice(m.index + m[0].length)}`, now);
+  if (p.rule?.times?.length !== 1 || p.rule.backlog || p.rule.week) return null;
+  const end = (Number(m[1]) * 60 + Number(m[2] ?? 0)) % 1440;
+  return end === slotMinutes(p.rule)[0] ? null : { ...p, end: fmtMinutes(end) };
+}
+
+function range(input: string, now: Now): Parsed | null {
+  const m = RANGE.exec(input);
+  if (!m) return till(input, now);
+  const [, from, h1, m1, to, h2, m2] = m;
+  const worded = !!from && !!to;
+  const clocked = !from && !to && m1 !== undefined && m2 !== undefined;
+  const bare = !from && !to && m1 === undefined && m2 === undefined;
+  if (!worded && !clocked && !bare) return null;
+  const a = Number(h1) * 60 + Number(m1 ?? 0);
+  const b = Number(h2) * 60 + Number(m2 ?? 0);
+  if (Number(h1) > 23 || Number(h2) > 24 || Number(m1 ?? 0) > 59 || Number(m2 ?? 0) > 59 || a === b % 1440) return null;
+  if (bare && (Number(h1) < 6 || b <= a || !parsePhrase(input, now).rule)) return null;
+  const l = /[а-яё]/i.test(input) ? "ru" : lang;
+  const p = parsePhrase(`${input.slice(0, m.index)}${AT[l]} ${fmtMinutes(a)}${input.slice(m.index + m[0].length)}`, now);
+  if (p.rule?.times?.length !== 1 || p.rule.backlog || p.rule.week) return null;
+  return { ...p, end: fmtMinutes(b % 1440) };
+}
+
+/** Фраза целиком: промежуток времени делает её событием */
+export const parseOne = (input: string, now: Now): Parsed => range(input.replace(/\s+/g, " ").trim(), now) ?? parsePhrase(input, now);
 
 function read(text: string, now: Now): [Found, string] {
   // Кириллицу разбираем по-русски при любом языке надписей
@@ -59,23 +103,24 @@ export function parseTasks(input: string, now: Now): Parsed[] {
   let head = "";
   for (const line of lines) {
     const m = /^([^:]+(?::\d{2}[^:]*)*):(?:\s+(.*))?$/u.exec(line);
-    const top = m && parsePhrase(m[1], now);
+    const top = m && parseOne(m[1], now);
     if (m && (top?.rule || top?.carry) && FILLER.test(top.title) && (m[2] || lines.length > 1)) {
       // Бэклог по запятым не делим: там пишут мысли целиком
       const items = !m[2] ? [] : top.rule?.backlog ? [m[2]] : m[2].split(/(?<!\d)[,;]|[,;](?!\d)/).map((x) => x.trim()).filter(Boolean);
       for (const x of items) out.push(under(m[1], x, now));
       head = m[2] ? "" : m[1];
-    } else out.push(head ? under(head, line, now) : parsePhrase(line, now));
+    } else out.push(head ? under(head, line, now) : parseOne(line, now));
   }
   return out.filter((p) => p.title || lines.length === 1);
 }
 
 /** Дело под заголовком: «завтра» + «в 12 обед». Если у дела свой срок, не похожий на уточнение, — берём его. */
 function under(head: string, text: string, now: Now): Parsed {
-  const own = parsePhrase(text, now);
-  const both = parsePhrase(`${head} ${text}`, now);
+  const own = parseOne(text, now);
+  const both = parseOne(`${head} ${text}`, now);
   if (own.rule && own.title !== both.title) return own;
-  return { title: own.title, rule: both.rule, ...((own.carry || both.carry) && { carry: true }) };
+  const end = own.end ?? both.end;
+  return { title: own.title, rule: both.rule, ...((own.carry || both.carry) && { carry: true }), ...(end && { end }) };
 }
 
 /** Ближайший день, когда дело появится в списке, — чтобы сказать, куда оно попало */

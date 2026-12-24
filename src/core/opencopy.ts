@@ -3,7 +3,7 @@
  * а внутри лежат те же данные в JSON, из которых Memoreto восстановит всё точно.
  * Код синхронизации и секреты кольца сюда не попадают (store.ts).
  */
-import { isEvent, ONCE } from "./day";
+import { endOf, isEvent, ONCE } from "./day";
 import { fmtEstimate } from "./estimate";
 import { lang, t } from "./lang";
 import { fmtMinutes, localDay, localMinutes, parseDate } from "./schedule";
@@ -17,7 +17,7 @@ export interface OpenCopy { app: "memoreto"; open: 1; made: string; names?: Reco
 
 /** Виды записей, которые понимает эта версия, и их имена для человека; служебным имя не нужно */
 const KINDS: Record<Exclude<Data["k"], "gone" | "ring">, () => string> = {
-  task: () => t.tabs.day, shop: () => t.shop.title, goal: () => t.tabs.goals, note: () => t.tabs.notes, cat: () => t.settings.cats, mark: () => "", snooze: () => "", set: () => "",
+  task: () => t.tabs.day, shop: () => t.shop.title, goal: () => t.tabs.goals, note: () => t.tabs.notes, cat: () => t.settings.cats, block: () => t.settings.blocks, mark: () => "", snooze: () => "", set: () => "",
 };
 export const kindNames = () => Object.fromEntries(Object.entries(KINDS).map(([k, name]) => [k, name()] as const).filter(([, name]) => name));
 
@@ -49,6 +49,7 @@ function validRecord(r: OpenRecord): boolean {
   }
   if (d.k === "mark" || d.k === "snooze") return typeof d.task === "string" && typeof d.slot === "string";
   if (d.k === "cat") return typeof d.name === "string" && typeof d.color === "string";
+  if (d.k === "block") return typeof d.name === "string" && Number.isFinite(d.created);
   if (d.k === "goal") return typeof d.title === "string" && Number.isInteger(d.year) && Number.isFinite(d.created);
   if (d.k === "note") return typeof d.text === "string" && Number.isFinite(d.created);
   return d.k === "shop" ? typeof d.title === "string" : d.k === "set";
@@ -89,9 +90,10 @@ export function checkCopy(copy: OpenCopy): Checked {
 
 export function openCopyPage(s: Snapshot, copy: OpenCopy, tz: string): string {
   const cat = new Map(s.cats.map((c) => [c.id, c.name]));
+  const block = new Map(s.blocks.map((b) => [b.id, b.name]));
   const goal = new Map(s.goals.map((g) => [g.id, g.title]));
   const item = (x: WithId<Task>, when = "", extra = "") => {
-    const small = [when, cat.get(x.cat ?? "") ?? "", x.est ? fmtEstimate(x.est) : "", x.nag ? t.add.nag : "", goal.get(x.goal ?? "") ?? "", extra].filter(Boolean).join(" · ");
+    const small = [when, cat.get(x.cat ?? "") ?? "", block.get(x.block ?? "") ?? "", x.est ? fmtEstimate(x.est) : "", x.nag ? t.add.nag : "", goal.get(x.goal ?? "") ?? "", extra].filter(Boolean).join(" · ");
     return `<li>${x.star ? "★ " : ""}${esc(x.title)}${small && ` <small>${esc(small)}</small>`}${x.note ? `<p>${esc(x.note)}</p>` : ""}</li>`;
   };
   const list = (items: string[]) => `<ul>\n${items.join("\n")}\n</ul>`;
@@ -100,7 +102,7 @@ export function openCopyPage(s: Snapshot, copy: OpenCopy, tz: string): string {
   const doneAt = (x: WithId<Task>) => s.marks.get(x.id)?.get(ONCE)?.at;
   const tasks = s.tasks.filter((x) => !isEvent(x));
   // Прежние настройки дела у события не действуют — их и не показываем
-  const events = s.tasks.filter(isEvent).map((x) => item({ ...x, est: null, nag: undefined, goal: undefined }, describeRule({ ...x.rule, carry: undefined })));
+  const events = s.tasks.filter(isEvent).map((x) => item({ ...x, est: null, nag: undefined, goal: undefined }, describeRule({ ...x.rule, carry: undefined }) + (endOf(x) ? `–${endOf(x)}` : "")));
   const once = tasks.filter((x) => x.rule.type === "once" && doneAt(x) === undefined);
   const byDay = new Map<string, { day: number; items: [number, string][] }>();
   for (const x of once.filter((x) => !x.rule.backlog)) {
@@ -110,7 +112,7 @@ export function openCopyPage(s: Snapshot, copy: OpenCopy, tz: string): string {
     // Время — началом строки; остальное о сроке — словами
     const when = x.rule.week || x.rule.allDay ? "" : x.rule.times?.length ? x.rule.times.join(", ") : describeRule(x.rule);
     const [h, m] = (x.rule.times?.[0] ?? "").split(":").map(Number);
-    group.items.push([x.rule.times?.length ? h * 60 + m : -1, item(x, when, x.rule.carry ? t.card.carry : "")]);
+    group.items.push([x.rule.times?.length ? h * 60 + m : -1, item(x, when)]);
     byDay.set(name, group);
   }
   const days = [...byDay].sort((a, b) => a[1].day - b[1].day)

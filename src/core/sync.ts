@@ -8,6 +8,7 @@ import { accessCode, askToSaveCode, currentAuth, currentSecret, ensureCode, forg
 import { renewKeys, takeMail, type Mail } from "./ring";
 import { RING_CAT, RING_ID, SETTINGS_ID, type Data } from "./types";
 import { wakeTimes } from "./wake";
+import { carryOld } from "./carry";
 
 interface Reply { created: boolean; made: number; accepted: string[]; changes: Incoming[]; seq: number; more: boolean; bells: number; mail?: Mail[]; tested?: number }
 /** Часть настроек уведомлений этого устройства, нужная здесь; целиком — в bell.ts */
@@ -138,10 +139,11 @@ async function run(): Promise<void> {
     else if (!taken.length) {
       ack = [];
       if (r.more || !clean) continue;
-      if (!brought) break;
-      const joined = await joinCats(brought);
-      await setLocal(BROUGHT, (brought = undefined));
-      if (!joined) break;
+      const joined = !!brought && (await joinCats(brought));
+      if (brought) await setLocal(BROUGHT, (brought = undefined));
+      // Всё чужое уже здесь — можно включить перенос прежним делам
+      const updated = await carryOld();
+      if (!joined && !updated) break;
     }
   }
   if (state.drop) {
@@ -367,5 +369,5 @@ export async function watchSync() {
   if (st?.on) {
     soon(0);
     void live();
-  }
+  } else await carryOld();
 }

@@ -7,13 +7,15 @@ import { localDay } from "./core/schedule";
 import { dateText } from "./core/words";
 import { setStats } from "./core/usage";
 import { Choice } from "./Choice";
+import { DayBlocks } from "./DayBlocks";
 import { RingSection } from "./Ring";
 import { SyncSection } from "./Sync";
-import { BackupError, makeBackup, readBackup, restoreBackup, type Snapshot } from "./core/store";
+import { BackupError, makeBackup, readBackup, restoreBackup, setAutoParse, type Snapshot } from "./core/store";
 import type { Category, WithId } from "./core/types";
 import { BellSection } from "./Bell";
 import { Feedback } from "./Feedback";
 import { Languages } from "./Languages";
+import { SunSection } from "./SunSection";
 import { ZoneSection } from "./Zone";
 
 declare const __BUILT__: number;
@@ -57,11 +59,22 @@ export function Settings({ s, fromBot }: { s: Snapshot; fromBot: boolean }) {
         <Languages onPick={() => setMsg("")} />
       </section>
 
+      <section>
+        <h2>{t.parse.title}</h2>
+        <p>{t.parse.what}</p>
+        <Choice label={t.parse.title} off={t.parse.off} on={t.parse.on} value={s.autoParse} set={setAutoParse} />
+        <p className="hint">{t.parse.detail}</p>
+      </section>
+
       <ZoneSection s={s} />
+
+      <SunSection key={`sun ${lang}`} s={s} />
 
       <SyncSection key={`sync ${lang}`} s={s} />
 
       <BellSection key={lang} s={s} />
+
+      <DayBlocks key={`blocks ${lang}`} s={s} />
 
       <section>
         <h2>{t.settings.cats}</h2>

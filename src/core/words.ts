@@ -14,6 +14,14 @@ export function weekRange(monday: number): string {
   return a.m === b.m ? t.date.range(a.d, b.d, b.m) : `${dateText(monday)} – ${dateText(monday + 6)}`;
 }
 
+/** Коротко, для кнопок: «20 дек», неделя — «14–20 дек» или «28 дек–3 янв» */
+export function shortDate(day: number, to = day): string {
+  const a = dayParts(day);
+  const b = dayParts(to);
+  const end = t.date.short(b.d, b.m);
+  return day === to ? end : a.m === b.m ? `${a.d}–${end}` : `${t.date.short(a.d, a.m)}–${end}`;
+}
+
 /** «Ежедневно в 09:00 и 21:00», «По пн, ср и пт в 10:00» и т. п. */
 export function describeRule(rule: Rule): string {
   const r = t.rule;

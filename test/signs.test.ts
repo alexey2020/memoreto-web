@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { signs } from "../src/core/day";
-import type { Rule } from "../src/core/schedule";
+import { parseDate, type Rule } from "../src/core/schedule";
 
-const see = (r: Rule, done = false) => Object.entries(signs(r, done)).filter(([, on]) => on).map(([k]) => k).join(" ");
+const see = (r: Rule, done = false) => Object.entries(signs(r, done, parseDate("2026-12-19")!)).filter(([, on]) => on).map(([k]) => k).join(" ");
 
 describe("значки у названия", () => {
-  it("разовое дело: перенос только с флажком и только на дне", () => {
-    expect(see({ type: "once", date: "2026-12-19", allDay: true })).toBe("");
-    expect(see({ type: "once", date: "2026-12-19", allDay: true, carry: true })).toBe("onward");
+  it("у разового помечено исключение: дело без переноса, пока его день не прошёл", () => {
+    expect(see({ type: "once", date: "2026-12-19", allDay: true })).toBe("stays");
+    expect(see({ type: "once", date: "2026-12-18", allDay: true })).toBe("");
+    expect(see({ type: "once", date: "2026-12-14", week: true })).toBe("");
+    expect(see({ type: "once", date: "2026-12-19", allDay: true, carry: true })).toBe("");
     expect(see({ type: "once", date: "2026-12-14", week: true, carry: true })).toBe("");
     expect(see({ type: "once", backlog: true, carry: true })).toBe("");
   });

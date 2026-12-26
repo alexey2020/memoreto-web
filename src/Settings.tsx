@@ -13,6 +13,7 @@ import { SyncSection } from "./Sync";
 import { BackupError, makeBackup, readBackup, restoreBackup, setAutoParse, type Snapshot } from "./core/store";
 import type { Category, WithId } from "./core/types";
 import { BellSection } from "./Bell";
+import { Told } from "./AddBar";
 import { Feedback } from "./Feedback";
 import { Languages } from "./Languages";
 import { SunSection } from "./SunSection";
@@ -80,6 +81,7 @@ export function Settings({ s, fromBot }: { s: Snapshot; fromBot: boolean }) {
         <h2>{t.settings.cats}</h2>
         <ul>{s.cats.map((c) => <CatRow key={c.id} c={c} />)}</ul>
         <button className="btn" onClick={() => void saveCategory(newId(), t.settings.newCat, COLORS[s.cats.length % COLORS.length])}>{t.settings.addCat}</button>
+        {s.notice?.where === "cats" && <Told notice={s.notice} />}
       </section>
 
       <section>

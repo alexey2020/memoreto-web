@@ -1,8 +1,9 @@
 /** Просроченный раз повторяющегося дела перенесли на сегодня или завтра; сняли «до отметки» у просроченного */
 import { describe, expect, it } from "vitest";
-import { buildDay } from "../src/core/day";
+import { buildDay, nextLine } from "../src/core/day";
 import { fmtDay, localToUtc, parseDate, type Rule } from "../src/core/schedule";
 import type { Mark, Task, WithId } from "../src/core/types";
+import { progress } from "../src/core/goals";
 import { due } from "../src/core/wake";
 
 const TZ = "Europe/Luxembourg";
@@ -48,6 +49,24 @@ describe("перенос одного раза", () => {
     const t = task({ ...weekly, carry: undefined }, { moved: { "2026-12-14": "2026-12-16" } });
     expect(open(t, "2026-12-16")).toEqual(["2026-12-14 ждёт с 2026-12-14"]);
     expect(open(t, "2026-12-17")).toEqual([]);
+  });
+  it("сегодняшний раз на завтра: время то же, потом ждёт без времени", () => {
+    const t = task({ type: "monthly", days: [25], times: ["10:00"], carry: true }, { goal: "g", moved: { "2026-12-25 10:00": "2026-12-26" } });
+    const at = (day: string, today = day) => {
+      const v = buildDay([t], marks(), d(day), d(today), TZ);
+      return { timed: v.timed.map((l) => [l.slot, l.min]), allDay: v.allDay.map((l) => [l.slot, l.min]) };
+    };
+    expect(at("2026-12-25")).toEqual({ timed: [], allDay: [] });
+    expect(at("2026-12-26", "2026-12-25")).toEqual({ timed: [["2026-12-25 10:00", 600]], allDay: [] });
+    expect(at("2026-12-26")).toEqual({ timed: [["2026-12-25 10:00", 600]], allDay: [] });
+    expect(at("2026-12-27")).toEqual({ timed: [], allDay: [["2026-12-25 10:00", null]] });
+    expect(at("2027-01-25").timed).toEqual([["2027-01-25 10:00", 600]]);
+    // Напоминание — завтра в 10:00
+    const now = localToUtc(d("2026-12-26"), 600, TZ);
+    expect(due({ tasks: [t], marks: marks(), snoozes: new Map(), tz: TZ, morning: 540 }, now - 60_000, now).map((a) => a.at)).toEqual([now]);
+    // У цели и у карточки ближайший раз — перенесённый
+    expect(nextLine(t, marks(), d("2026-12-25"), 540)).toMatchObject({ slot: "2026-12-25 10:00", min: 600 });
+    expect(progress("g", [t], marks(), d("2026-12-25"), TZ).next).toMatchObject([{ day: d("2026-12-26"), line: { slot: "2026-12-25 10:00" } }]);
   });
   it("напоминание о перенесённом на завтра приходит завтра, а не сегодня", () => {
     const t = task({ ...weekly, carry: true }, { moved: { "2026-12-14": "2026-12-17" } });

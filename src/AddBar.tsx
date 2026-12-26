@@ -1,24 +1,28 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useGrow } from "./grow";
 import { addTasks, newId, setNotice, whenText, type nowParts } from "./core/actions";
 import { parseTasks, type Parsed } from "./core/parse";
 import { fmtDay, weekStart, type Rule } from "./core/schedule";
 import { t } from "./core/lang";
 import { addKey } from "./keys";
-import type { Snapshot } from "./core/store";
+import { getSnapshot, type Notice, type Snapshot } from "./core/store";
 
 /** Строка под полем всегда одной высоты: что получится, а пока ничего не пишут — подсказка или сообщение */
 export function NoticeLine({ s, hint }: { s: Snapshot; hint: string }) {
-  if (!s.notice) return <p className="line hint">{hint}</p>;
-  return <p className="line" role="status"><span className="cut">{s.notice.text}</span></p>;
+  if (!s.notice || s.notice.where) return <p className="line hint">{hint}</p>;
+  return <p className="line" role="status"><span className="cut">{s.notice.text}</span><Undo notice={s.notice} /></p>;
 }
+export const Undo = ({ notice }: { notice: Notice }) => notice.undo && <button type="button" className="link undo" onClick={notice.undo}>{t.common.undo}</button>;
 
-/** goal — шаг к этой цели: без срока в тексте он встаёт на неделю. block — поле внутри своего блока дня: дело встаёт в него. onFresh — раскрыть карточку этого нового дела; null — свернуть: человек пишет следующее */
-export function AddBar({ s, now, day, backlog, cat, goal, block, onFresh }: { s: Snapshot; now: ReturnType<typeof nowParts>; day: number; backlog?: boolean; cat?: string; goal?: string; block?: string; onFresh: (id: string | null) => void }) {
+/** То же в настройках, под списком, из которого удалили */
+export const Told = ({ notice }: { notice: Notice }) => <p className="line" role="status"><span className="cut">{notice.text}</span><Undo notice={notice} /></p>;
+
+/** goal — шаг к этой цели: без срока в тексте он встаёт на неделю. block — поле внутри своего блока дня: дело встаёт в него. onFresh — раскрыть карточку этого нового дела; null — свернуть: человек пишет следующее. onAdded — дела добавлены без раскрытия карточки */
+export function AddBar({ s, now, day, backlog, cat, goal, block, onFresh, onAdded }: { s: Snapshot; now: ReturnType<typeof nowParts>; day: number; backlog?: boolean; cat?: string; goal?: string; block?: string; onFresh: (id: string | null) => void; onAdded?: (ids: string[]) => void }) {
   const [text, setText] = useState("");
-  /** Что добавили только что: новое дело бывает ниже экрана или на другом дне. Видно, пока не пишут следующее и не ушли на другой день */
-  const [added, setAdded] = useState<{ count: number; title: string; when: string } | null>(null);
-  useEffect(() => setAdded(null), [day]);
+  /** Что добавили только что: новое дело бывает ниже экрана или на другом дне. Видно, пока не пишут следующее и ничего больше не сделали */
+  const [last, setAdded] = useState<{ count: number; title: string; when: string; notice: Notice | null } | null>(null);
+  const added = last?.notice && last.notice === s.notice ? last : null;
   // До шести строк
   const field = useGrow(text, 168);
   /** Авторазбор выключен — всё вписанное становится названием одного дела; переносы, как и в карточке, — пробелы */
@@ -39,10 +43,13 @@ export function AddBar({ s, now, day, backlog, cat, goal, block, onFresh }: { s:
     const ready = list.filter((x) => x.title);
     if (!ready.length) return;
     const id = newId();
+    const before = new Set(getSnapshot().tasks.map((x) => x.id));
     void addTasks(ready.map((x) => ({ title: x.title, rule: fill(x), ...(x.end && { end: x.end }) })), cat, id, goal, block);
     setText("");
     if (!unfold || ready.length > 1) {
-      setAdded(ready.length > 1 ? { count: ready.length, title: summary(), when: "" } : { count: 1, title: ready[0].title, when: whenText(fill(ready[0]), now.day, ready[0].end) });
+      const { notice } = getSnapshot();
+      setAdded(ready.length > 1 ? { notice, count: ready.length, title: summary(), when: "" } : { notice, count: 1, title: ready[0].title, when: whenText(fill(ready[0]), now.day, ready[0].end) });
+      onAdded?.(getSnapshot().tasks.flatMap((x) => (before.has(x.id) ? [] : [x.id])));
       return;
     }
     onFresh(id);
@@ -83,6 +90,7 @@ export function AddBar({ s, now, day, backlog, cat, goal, block, onFresh }: { s:
         <div className="line added" role="status">
           {added.count > 1 ? <span className="two"><i>✓ {t.add.added}:</i> <b>{t.counts.tasks(added.count)}</b> — {added.title}</span>
             : <><span className="cut"><i>✓ {t.add.added}:</i> <b>{added.title}</b></span><span className="cut">— {added.when}</span></>}
+          <Undo notice={added.notice!} />
         </div>
       ) : !text.trim() ? <NoticeLine s={s} hint="" />
         : !p?.title ? <p className="line hint">{t.add.noTitle}</p>

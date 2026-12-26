@@ -2,7 +2,7 @@
  * Цели: на год советуем не больше десяти, в фокусе — до трёх. Шаги к цели — обычные дела, у которых записан её номер.
  * «Фокус» помнит квартал: начался новый — экран один раз спросит, те же ли цели важны.
  */
-import { buildDay, isEvent, ONCE, slotKey, slotsOf, type Line, type Marks } from "./day";
+import { buildDay, isEvent, movedMin, movedOn, ONCE, slotKey, slotsOf, type Line, type Marks } from "./day";
 import { dayParts, localDay, matchesDay, parseDate, weekStart } from "./schedule";
 import type { Goal, Task, WithId } from "./types";
 
@@ -47,8 +47,13 @@ function ahead(task: WithId<Task>, marks: Marks, today: number): Step | null {
     return day > today ? at(ONCE, r.week ? null : slotsOf(task)[0] ?? null, day) : null;
   }
   for (let d = today + 1; d < today + 800; d++) {
+    const moved = movedOn(task, marks, d);
+    if (moved) {
+      const step = at(moved, movedMin(task, moved), d);
+      return { ...step, line: { ...step.line, since: parseDate(moved.slice(0, 10)) ?? undefined } };
+    }
     if (!matchesDay(r, d)) continue;
-    const min = slotsOf(task).find((m) => !own?.has(slotKey(d, m)));
+    const min = slotsOf(task).find((m) => !own?.has(slotKey(d, m)) && !task.moved?.[slotKey(d, m)]);
     if (min !== undefined) return at(slotKey(d, min), min, d);
   }
   return null;

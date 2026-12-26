@@ -11,13 +11,14 @@ import { fmtEstimate, nextEstimate } from "./core/estimate";
 import { inFocus } from "./core/goals";
 import { t } from "./core/lang";
 import { firstDay } from "./core/parse";
-import { dayParts, fmtDay, fmtMinutes, parseDate, weekStart, type Rule } from "./core/schedule";
+import { dayParts, fmtDay, fmtMinutes, matchesDay, parseDate, weekStart, type Rule } from "./core/schedule";
 import { snoozeKey } from "./core/wake";
 import { dateText, shortDate } from "./core/words";
 import { getSnapshot, type Snapshot } from "./core/store";
 import type { Task, WithId } from "./core/types";
 import type { Grip } from "./drag";
 import { NoteField } from "./NoteField";
+import { useRemove } from "./remove";
 import { useTip } from "./tip";
 
 type Now = ReturnType<typeof nowParts>;
@@ -25,18 +26,21 @@ type Now = ReturnType<typeof nowParts>;
 function late(line: Line, today: number): string {
   if (line.since === undefined) return "";
   if (line.task.rule.week) return weekStart(today) - line.since === 7 ? t.card.lastWeek : t.card.sinceWeek(dateText(line.since));
-  return t.card.since(dateText(line.since), today - line.since);
+  // Сегодняшний раз перенесли на завтра: ещё не просрочен
+  return line.since >= today ? t.card.movedFrom(dateText(line.since)) : t.card.since(dateText(line.since), today - line.since);
 }
 
 /** when — строка стоит среди шагов цели: вместо времени пишем, когда шаг, а саму цель не называем */
 /** inWait — строка в блоке «Жду»: слово «жду» рядом с названием уже ни к чему */
-export function TaskRow({ line, when, s, now, open, grip, inWait, onOpen }: { line: Line; when?: string; s: Snapshot; now: Now; open: boolean; grip?: Grip; inWait?: boolean; onOpen: () => void }) {
+export function TaskRow({ line, when, s, now, open: opened, grip, inWait, onOpen }: { line: Line; when?: string; s: Snapshot; now: Now; open: boolean; grip?: Grip; inWait?: boolean; onOpen: () => void }) {
   const { task } = line;
   const color = s.cats.find((c) => c.id === task.cat)?.color;
   const event = isEvent(task);
   const until = line.done || event ? undefined : s.snoozes.get(snoozeKey(task.id, line.slot))?.until;
   const waiting = until !== undefined && until > Date.now() ? until : undefined;
-  const [row, closing, close] = useClosing(line);
+  // Отметили сделанным — карточка сразу становится строкой, а закрытой считается, когда строка сложилась: до этого отметку можно снять, и карточка вернётся
+  const [row, closing, close] = useClosing(line, () => { if (opened) onOpen(); });
+  const open = opened && !closing;
   // Шаг сворачивается вместе со своей целью
   useAway(open && when === undefined ? onOpen : null);
   const done = line.done || closing;
@@ -147,14 +151,16 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
   const which = useRef<HTMLDivElement>(null);
   // Вопрос открылся — сразу на первую кнопку: Enter её нажмёт
   useEffect(() => { if (asking) intoView(which.current?.querySelector("button") ?? null); }, [asking]);
-  const remove = () => (once ? void removeTask(task) : setAsking(true));
+  const sure = useRemove(() => void removeTask(task));
+  /** У повторяющегося сам вопрос, какие разы удалить, — уже подтверждение */
+  const remove = (repeat = false) => (once ? sure.press(repeat) : setAsking(true));
   // Delete (на Mac — «delete», то есть Backspace) удаляет раскрытое дело, если не пишут в поле
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.key !== "Delete" && e.key !== "Backspace") || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || e.defaultPrevented || asking) return;
       if (e.target instanceof HTMLElement && e.target.closest("textarea, select, [contenteditable], input:not([type=checkbox]):not([type=radio])")) return;
       e.preventDefault();
-      remove();
+      remove(e.repeat);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -166,10 +172,24 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
   const today = fmtDay(now.day);
   /** Просроченный раз повторяющегося дела: его одного можно перенести на сегодня или завтра */
   const late = !once && line.since !== undefined && !line.done;
-  const shift = (day: number) => leave((fresh) => fresh.moved?.[line.slot] !== fmtDay(day) && void moveSlot(fresh, line.slot, day));
-  /** Сняли «до отметки»: просроченное остаётся на сегодня, пока не отметят */
+  /** Сегодняшний раз тоже можно унести на завтра. Если завтра у дела и так свой раз, незачем: их стало бы два */
+  const movable = late || (!once && !event && !line.done && line.slot.slice(0, 10) === today && !matchesDay(r, now.day + 1));
+  const shift = (day: number) => leave((fresh) => (fresh.moved?.[line.slot] ?? line.slot.slice(0, 10)) !== fmtDay(day) && void moveSlot(fresh, line.slot, day));
+  /** Прошедшая дата, которую выбрали в этой открытой карточке: дело с переносом туда не встанет, пока не снимут галочку */
+  const [picked, setPicked] = useState<string>();
+  const chosen = date !== null && date < now.day && picked === r.date;
+  // Дату набирают и с клавиатуры, по цифре: подсказка ждёт, пока закончат
+  const [told, setTold] = useState(false);
+  useEffect(() => {
+    setTold(false);
+    if (!chosen) return;
+    const timer = setTimeout(() => setTold(true), 700);
+    return () => clearTimeout(timer);
+  }, [chosen, picked]);
+  /** Сняли «до отметки»: просроченное остаётся на сегодня, пока не отметят. Прошедшую дату, которую только что выбрали сами, не трогаем */
   const uncarry = () => {
     const rule = { ...r, carry: undefined };
+    if (chosen) return move(rule);
     if (once) return move(date !== null && date < now.day ? { ...rule, date: today } : rule);
     const at = task.moved?.[line.slot];
     if (!late || (at && at > today)) return move(rule);
@@ -177,7 +197,7 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
   };
   /**
    * Оценка и «жду». В широкой карточке стоят рядом с датой и временем, в узкой — рядом с категорией: какая из двух видна, решают стили.
-   * Время переключается по кругу, «жду» — отдельно: это не время, а другой блок списка. Туда дело уходит, когда карточку закроют (held в Day).
+   * Время переключается по кругу, «жду» — отдельно: это не время, а другой блок списка. Туда дело уходит, когда карточку закроют (stay.ts).
    */
   const est = (at: "wide" | "narrow") => !event && (
     <div className={`est ${at}`} role="group" aria-label={t.card.estimate}>
@@ -193,7 +213,7 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
     const fresh = getSnapshot().tasks.find((x) => x.id === task.id);
     if (fresh) void act(fresh);
   };
-  /** Перенос одной кнопкой: дело уходит на новое место, карточка закрывается */
+  /** Кнопки дня срабатывают сразу: карточка сворачивается, дело уходит на новое место */
   const send = (to: (r: Rule) => Rule) => leave((fresh) => {
     const rule = to(fresh.rule);
     const place = (x: Rule) => (x.backlog ? "backlog" : `${x.date}${x.week ? " week" : ""}`);
@@ -211,18 +231,16 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
           {waiting !== undefined && <Chip on aria-label={t.card.dontRemind(clock(waiting))} onClick={() => void unsnooze(line)}>{t.card.until(clock(waiting))}</Chip>}
         </div>
       )}
-      {/* Выбор дня виден всегда, чтобы карточка не прыгала. У повторяющегося дела «Сегодня» и «Завтра» переносят только просроченный раз, остальное бледное */}
+      {/* Выбор дня виден всегда, чтобы карточка не прыгала. У повторяющегося дела «Сегодня» и «Завтра» переносят только один раз, просроченный или сегодняшний, остальное бледное */}
       {/* Дата на кнопке: «Сегодня» и «Завтра» считаются от настоящего сегодня, а открыт может быть другой день */}
       <div className="chips even dated" role="group" aria-label={t.card.when}>
-        <Chip on={once ? date === now.day : late && (task.moved?.[line.slot] ?? today) <= today} disabled={!once && !late} onClick={() => (once ? send((x) => onDay(x, now.day)) : shift(now.day))}>{t.choice.today} <small>{shortDate(now.day)}</small></Chip>
-        <Chip on={once ? date === now.day + 1 : late && task.moved?.[line.slot] === fmtDay(now.day + 1)} disabled={!once && !late} onClick={() => (once ? send((x) => onDay(x, now.day + 1)) : shift(now.day + 1))}>{t.choice.tomorrow} <small>{shortDate(now.day + 1)}</small></Chip>
+        <Chip on={once ? date === now.day : movable && (task.moved?.[line.slot] ?? today) <= today} disabled={!once && !movable} onClick={() => (once ? send((x) => onDay(x, now.day)) : shift(now.day))}>{t.choice.today} <small>{shortDate(now.day)}</small></Chip>
+        <Chip on={once ? date === now.day + 1 : movable && task.moved?.[line.slot] === fmtDay(now.day + 1)} disabled={!once && !movable} onClick={() => (once ? send((x) => onDay(x, now.day + 1)) : shift(now.day + 1))}>{t.choice.tomorrow} <small>{shortDate(now.day + 1)}</small></Chip>
         <Chip on={once && !!r.week} disabled={!once || event} onClick={() => send(() => ({ type: "once", date: fmtDay(weekStart(now.day)), week: true }))}>{t.choice.week} <small>{shortDate(weekStart(now.day), weekStart(now.day) + 6)}</small></Chip>
         <Chip on={once && !!r.backlog} disabled={!once || event} onClick={() => send(() => ({ type: "once", backlog: true }))}>{t.choice.backlog} <small>{t.choice.noDate}</small></Chip>
       </div>
-      <When est={est("wide")} line={line} now={now} move={move} uncarry={uncarry} setKind={(on) => {
+      <When est={est("wide")} line={line} now={now} move={move} uncarry={uncarry} onPick={setPicked} past={told && chosen ? date : null} setKind={(on) => {
         if (!on) void setEvent(task, false);
-        // Без дня дело стоит в другом списке: карточка закрывается, как при переносе
-        else if (r.week || r.backlog) leave((x) => setEvent(x, true));
         else void setEvent(task, true, line.since !== undefined);
       }} />
 
@@ -279,7 +297,7 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
       <NoteField text={task.note ?? ""} label={t.card.note} max={4000} save={(x) => void editTask(task, { note: x.trim() || undefined })} onEnter={onFold} />
 
       <div className="ends">
-        {!asking ? <><button className="link danger" onClick={remove}>{t.card.remove}</button><button className="btn" onClick={onFold}>{t.card.close}</button></> : (
+        {!asking ? <>{once ? sure.button : <button className="btn danger" onClick={() => remove()}>{t.card.remove}</button>}<button className="btn" onClick={onFold}>{t.card.close}</button></> : (
           <div className="which" role="group" aria-label={t.card.remove} ref={which} onKeyDown={(e) => {
             // Стрелки ходят по кнопкам, Enter нажимает выбранную
             const by = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -301,7 +319,7 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
 
 
 /** Дата, время и повтор. Меняется сразу, отдельной кнопки «Сохранить» нет. */
-function When({ line, est, now, move, uncarry, setKind }: { line: Line; est: ReactNode; now: Now; move: (r: Rule) => void; uncarry: () => void; setKind: (event: boolean) => void }) {
+function When({ line, est, now, move, uncarry, onPick, past, setKind }: { line: Line; est: ReactNode; now: Now; move: (r: Rule) => void; uncarry: () => void; onPick: (date: string) => void; /** Выбранный прошедший день, на который не пускает перенос */ past: number | null; setKind: (event: boolean) => void }) {
   const { task } = line;
   const r = task.rule;
   const free = !!(r.week || r.backlog);
@@ -339,7 +357,9 @@ function When({ line, est, now, move, uncarry, setKind }: { line: Line; est: Rea
       {(kind === "once" || kind === "yearly") && (
         <input type="date" aria-label={t.card.date} value={free ? "" : fmtDay(startDay)} onChange={(e) => {
           const d = parseDate(e.target.value);
-          if (d !== null && dayParts(d).y >= 2020) move(kind === "yearly" ? { ...r, date: fmtDay(d) } : onDay(r, d));
+          if (d === null || dayParts(d).y < 2020) return;
+          onPick(fmtDay(d));
+          move(kind === "yearly" ? { ...r, date: fmtDay(d) } : onDay(r, d));
         }} />
       )}
       {kind === "days" && <label>{t.card.every[0]}<Num value={r.every!} min={2} max={365} label={t.card.everyLabel} onDone={(n) => move({ ...r, every: n })} />{t.card.every[1]}</label>}
@@ -377,10 +397,13 @@ function When({ line, est, now, move, uncarry, setKind }: { line: Line; est: Rea
         </label>
       )}
       {!free && !event && (
-        <label className="carry">
-          <input type="checkbox" checked={!!r.carry} onChange={(e) => (e.target.checked ? move({ ...r, carry: true }) : uncarry())} /> {t.card.carry}{!once || r.carry ? <Onward /> : <Stays />}
+        // Вместо галочки — тот же значок, что у названия в списке; слова говорят, что сейчас
+        <label className="carry turn">
+          <input type="checkbox" aria-label={t.card.carry} checked={!!r.carry} onChange={(e) => (e.target.checked ? move({ ...r, carry: true }) : uncarry())} />
+          <span className="face">{r.carry ? <Onward /> : <Stays />}</span>{r.carry ? t.card.onward : t.card.stays}
         </label>
       )}
+      {!event && r.carry && past !== null && <span className="hint past" role="status">{t.card.pastHow(dateText(past))}</span>}
     </div>
   );
 }

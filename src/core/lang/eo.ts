@@ -8,7 +8,7 @@ const wd = ["lundo", "mardo", "merkredo", "ĵaŭdo", "vendredo", "sabato", "dima
 
 export const eo: Dict = {
   tabs: { label: "Sekcioj", day: "Taskoj", goals: "Celoj", backlog: "Iam", notes: "Notoj", settings: "Agordoj" },
-  common: { cancel: "Nuligi", add: "Aldoni", copy: "Kopii", copied: "Kopiita", more: "Pliaj agordoj", rest: "pli", wait: "Momenton…", failed: (why) => `Ne sukcesis: ${why}.` },
+  common: { cancel: "Nuligi", add: "Aldoni", undo: "Malfari", copy: "Kopii", copied: "Kopiita", more: "Pliaj agordoj", rest: "pli", wait: "Momenton…", failed: (why) => `Ne sukcesis: ${why}.` },
 
   lock: {
     lock: "Ŝlosi",
@@ -64,6 +64,22 @@ export const eo: Dict = {
     until: (date) => `, ĝis la ${date}`,
   },
   when: { backlog: "iam, sen dato", thisWeek: "ĉi-semajne", week: (range) => `dum la semajno ${range}` },
+  did: {
+    added: (title, when) => `Aldonita: ${title} — ${when}`,
+    addedMany: (n, when) => `${n === 1 ? "Aldonita" : "Aldonitaj"}: ${count(n, "tasko")}${when && ` — ${when}`}`,
+    changed: (title) => `Ŝanĝita: ${title}`,
+    moved: (title) => `Movita: ${title}`,
+    remind: (time, title) => `Mi memorigos je ${time}: ${title}`,
+    done: (title) => `Farita: ${title}`,
+    undone: (title) => `Marko forigita: ${title}`,
+    removed: (title) => `Forigita: ${title}`,
+    removedNext: (title, day) => `Forigita: ${title} — ekde la ${day}`,
+    addedNote: "Noto aldonita",
+    removedNote: "Noto forigita",
+    goalAdded: (title) => `Celo aldonita: ${title}`,
+    reached: (title) => `Celo atingita: ${title}`,
+    goalMoved: (title, year) => `Movita al ${year}: ${title}`,
+  },
   estimate: { min: "m", hour: "h" },
   counts: { goals: (n) => count(n, "celo"), tasks: (n) => count(n, "tasko"), cats: (n) => count(n, "kategorio"), shop: (n) => count(n, "aĉeto"), notes: (n) => count(n, "noto") },
 
@@ -127,6 +143,7 @@ export const eo: Dict = {
     moveHow: "Sagoklavoj supren kaj malsupren",
     fold: "Faldi",
     lastWeek: "de la pasinta semajno",
+    movedFrom: (date) => `movita de la ${date}`,
     sinceWeek: (date) => `de la semajno ekde la ${date}`,
     since: (date, n) => `ne farita ekde la ${date} · ${count(n, "tago")}`,
     snoozed: (time) => `prokrastita ĝis ${time}`,
@@ -137,7 +154,7 @@ export const eo: Dict = {
     when: "Kiam",
     estimate: "Kiom da tempo", zero: "Atendas: nenio necesas de mi, ne postulas tempon", wait: "atendas",
     category: "Kategorio", block: "Bloko", noBlock: "Sen bloko", noCat: "Sen kategorio", addCat: "+ Nova kategorio", newCat: "Nova kategorio", ok: "Preta",
-    note: "Noto", remove: "Forigi", close: "Preta", goalIs: (title: string) => `Celo: ${title}`,
+    note: "Noto", remove: "Forigi", removeSure: "Ĉu vere forigi?", close: "Faldi", goalIs: (title: string) => `Celo: ${title}`,
     removeOne: (when) => `Nur ĉi tiun, ${when}`, removeNext: "Ĉi tiun kaj ĉiujn estontajn", removeAll: "Ĉiujn, ankaŭ pasintajn",
     repeat: "Ripeto", once: "Ne ripeti", daily: "Ĉiutage", days: "Ĉiujn N tagojn", weekly: "Laŭ semajntagoj", monthly: "Ĉiumonate", yearly: "Ĉiujare",
     date: "Dato",
@@ -145,6 +162,7 @@ export const eo: Dict = {
     monthDay: ["la ", "-an"], monthDayLabel: "Tago de la monato",
     weekdays: "Semajntagoj",
     carry: "Movi al la sekva tago, ĝis mi markos ĝin",
+    pastHow: (date) => `La tasko restis por hodiaŭ, ĉar ĝi moviĝas al la sekva tago. Por meti ĝin al la ${date}, premu la sagon.`,
     till: "ĝis", end: "Fina horo", moreTime: "Plia horo", addTime: "+ horo", time: "Horo", timeFormat: "HH:MM", removeTime: (time) => `Forigi ${time}`,
   },
 

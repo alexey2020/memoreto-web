@@ -1,11 +1,12 @@
-/** Действия с делами. Итог виден на месте, отдельно о нём не сообщаем и отмены нет: что сделано, то сделано. */
+/** Действия с делами. Под полем пишем, что сделано; notice.undo возвращает записи как были */
 import { focusQuarter, IN_FOCUS, inFocus } from "./goals";
 import { isEvent, ONCE, slotKey, slotsOf, stacks, type Line } from "./day";
 import { backlogTop, distinct, insert, reorder } from "./order";
 import { carried } from "./carry";
 import { t } from "./lang";
 import { dayParts, fmtDay, fmtMinutes, localDay, localMinutes, localToUtc, matchesDay, parseDate, weekStart, type Rule } from "./schedule";
-import { copies, getSnapshot, newId, saveShared, setNotice, TZ, write as save } from "./store";
+import { before, copies, getSnapshot, newId, saveShared, setNotice, TZ, write as save, type Notice } from "./store";
+import { same } from "./merge";
 import { featuresOf, used } from "./usage";
 import { snoozeKey } from "./wake";
 import { dateText, describeRule, weekRange } from "./words";
@@ -17,11 +18,33 @@ export const nowParts = () => ({ day: localDay(Date.now(), TZ), min: localMinute
 const plain = ({ id: _, ...task }: WithId<Task>): Task => task;
 
 /** Записать то, что человек сделал сам. Перестановка и импорт сюда не относятся: по ним не понять, чем пользуются. */
-function write(changes: [string, Data][]) {
-  const saved = save(changes);
+function write(changes: [string, Data][], notice: Notice | null = null) {
+  const saved = save(changes, notice);
   used(...featuresOf(changes, getSnapshot().tasks));
   return saved;
 }
+
+/** Дату и время набирают по цифре: правки одного дела подряд отменяются вместе */
+const TOGETHER = 3000;
+let last: { notice: Notice; key?: string; at: number; back: Map<string, { was: Data; now: Data }> } | null = null;
+/** Сообщение о действии с отменой */
+function told(changes: [string, Data][], text: string, { key, where }: { key?: string; where?: Notice["where"] } = {}): Notice {
+  const more = key && last?.key === key && last.notice === getSnapshot().notice && Date.now() - last.at < TOGETHER ? last.back : undefined;
+  const back = new Map(more);
+  const now = new Map(changes);
+  for (const [id, was] of before([...now.keys()])) back.set(id, { was: more?.get(id)?.was ?? was, now: now.get(id)! });
+  const notice: Notice = {
+    text, where,
+    undo: () => {
+      // Запись успели изменить с другого устройства — ту правку не затираем
+      const fresh = new Map(before([...back.keys()]));
+      void save([...back].filter(([id, x]) => same(fresh.get(id), x.now)).map(([id, x]) => [id, x.was]));
+    },
+  };
+  last = { notice, key, at: Date.now(), back };
+  return notice;
+}
+const change = (changes: [string, Data][], text: string, more?: Parameters<typeof told>[2]) => write(changes, told(changes, text, more));
 
 export const cap = (x: string) => x[0].toUpperCase() + x.slice(1);
 
@@ -47,8 +70,10 @@ export function addTasks(list: { title: string; rule: Rule; end?: string }[], ca
   void navigator.storage?.persist?.().catch(() => {});
   const at = Date.now();
   const tops = backlogTop(getSnapshot().tasks, list.length);
-  const saved = write(
+  const when = new Set(list.map((x) => whenText(x.rule, nowParts().day, x.end)));
+  const saved = change(
     list.map(({ title, rule, end }, i) => [i ? newId() : first, { k: "task", title: title.slice(0, 300), rule: end ? rule : carried(rule, nowParts().day), est: null, ...(end && { event: true, end }), created: at + i, ...(rule.backlog && { pos: tops[i] }), ...(cat && { cat }), ...(goal && { goal }), ...(block && { block }) }]),
+    list.length === 1 ? t.did.added(list[0].title, [...when][0]) : t.did.addedMany(list.length, when.size === 1 ? [...when][0] : ""),
   );
   // После записи: первое дело закрывает приветствие, а до этого ничего не считаем
   if (list.length > 1) used("many");
@@ -56,13 +81,18 @@ export function addTasks(list: { title: string; rule: Rule; end?: string }[], ca
 }
 export const addTask = (title: string, rule: Rule, cat?: string) => addTasks([{ title, rule }], cat);
 
-export const editTask = (task: WithId<Task>, patch: Partial<Task>) => write([[task.id, { ...plain(task), ...patch }]]);
+/** Текст названия и заметки отменяют в самом поле, поэтому о каждой букве не сообщаем. Карточка могла дописать время уже после удаления дела — не воскрешаем его */
+export function editTask(task: WithId<Task>, patch: Partial<Task>) {
+  if (!getSnapshot().tasks.some((x) => x.id === task.id)) return Promise.resolve();
+  const changes: [string, Data][] = [[task.id, { ...plain(task), ...patch }]];
+  return "title" in patch || "note" in patch ? write(changes) : change(changes, t.did.changed(task.title), { key: `edit ${task.id}` });
+}
 
 /** Сделать событием или снова делом. Событие стоит на своём дне: то, что ждало отметки с прошлых дней или дня не имело, встаёт на сегодня */
 export function setEvent(task: WithId<Task>, on: boolean, late = false) {
   const r = task.rule;
   const today = on && (r.week || r.backlog || (late && r.type === "once"));
-  return write([[task.id, { ...plain(task), event: on || undefined, ...(!on && { rule: carried(r, nowParts().day) }), ...(today && { rule: onDay(r, nowParts().day), pos: r.backlog ? undefined : task.pos }) }]]);
+  return change([[task.id, { ...plain(task), event: on || undefined, ...(!on && { rule: carried(r, nowParts().day) }), ...(today && { rule: onDay(r, nowParts().day), pos: r.backlog ? undefined : task.pos }) }]], t.did.changed(task.title));
 }
 
 /** Поставить дело в видимом списке на место to */
@@ -72,7 +102,7 @@ export function moveTask(list: WithId<Task>[], id: string, to: number) {
   const [tasks, at] = distinct(list, id, to);
   const fresh = tasks.flatMap((x) => now.get(x.id) ?? []);
   const changes = reorder(fresh, id, Math.min(at, fresh.length - 1)).map(([x, pos]): [string, Data] => [x, { ...plain(now.get(x)!), pos }]);
-  if (changes.length) void save(changes);
+  if (changes.length) void save(changes, told(changes, t.did.moved(now.get(id)!.title)));
 }
 
 /** Переложили в другой блок того же дня: patch — что от этого меняется в деле, spot — место в списке, куда положили */
@@ -83,7 +113,7 @@ export function place(task: WithId<Task>, patch: Partial<Task>, spot?: { list: W
   const places = new Map(rows && insert(rows.flatMap((x) => now.get(x.id) ?? []), task.id, at!));
   const changes: [string, Data][] = [[task.id, { ...plain(now.get(task.id)!), ...patch, pos: places.get(task.id) ?? task.pos }]];
   for (const [id, pos] of places) if (id !== task.id) changes.push([id, { ...plain(now.get(id)!), pos }]);
-  write(changes);
+  void change(changes, t.did.moved(task.title));
 }
 
 /** Снять «отложено»: со всех срабатываний дела или с одного */
@@ -95,15 +125,17 @@ export function snooze(line: Pick<Line, "task" | "slot">, minutes: number) {
   const { task, slot } = line;
   const until = Math.ceil(Date.now() / 60_000 + minutes) * 60_000;
   const id = getSnapshot().snoozes.get(snoozeKey(task.id, slot))?.id ?? newId();
-  return write([[id, { k: "snooze", task: task.id, slot, until }]]);
+  return change([[id, { k: "snooze", task: task.id, slot, until }]], t.did.remind(clock(until), task.title));
 }
-export const unsnooze = (line: Pick<Line, "task" | "slot">) => write(dropSnoozes(line.task.id, line.slot));
+export const unsnooze = (line: Pick<Line, "task" | "slot">) => change(dropSnoozes(line.task.id, line.slot), t.did.changed(line.task.title));
 export const clock = (ms: number) => fmtMinutes(localMinutes(ms, TZ));
 
-/** Перенести один просроченный раз повторяющегося дела на день. Отложенное напоминание о нём больше не нужно */
+/** Перенести один раз повторяющегося дела на день; на его собственный день — значит, вернуть. Отложенное напоминание о нём больше не нужно */
 export function moveSlot(task: WithId<Task>, slot: string, day: number) {
-  const changes: [string, Data][] = [[task.id, { ...plain(task), moved: { ...task.moved, [slot]: fmtDay(day) } }], ...dropSnoozes(task.id, slot)];
-  return write(changes);
+  const { [slot]: _was, ...rest } = task.moved ?? {};
+  const moved = slot.slice(0, 10) === fmtDay(day) ? rest : { ...rest, [slot]: fmtDay(day) };
+  const changes: [string, Data][] = [[task.id, { ...plain(task), moved: Object.keys(moved).length ? moved : undefined }], ...dropSnoozes(task.id, slot)];
+  return change(changes, `${task.title} — ${dayName(day, nowParts().day)}`);
 }
 
 /** Новое расписание. У разового дела старая отметка снимается: его запланировали заново. spot — куда положили в новом списке. */
@@ -126,7 +158,7 @@ export function schedule(task: WithId<Task>, rule: Rule, spot?: { list: WithId<T
   for (const [id, pos] of places) if (id !== task.id) changes.push([id, { ...plain(now.get(id)!), pos }]);
   changes.push(...copies("mark", task.id, ONCE).map((id): [string, Data] => [id, { k: "gone" }]));
   changes.push(...dropSnoozes(task.id));
-  return write(changes);
+  return change(changes, `${task.title} — ${whenText(rule, nowParts().day, isEvent({ ...task, rule }) ? task.end : undefined)}`, { key: `when ${task.id}` });
 }
 
 export type Repeat = "once" | "daily" | "days" | "weekly" | "monthly" | "yearly";
@@ -169,8 +201,8 @@ export const onDay = (rule: Rule, day: number): Rule => ({
 export function toggle(line: Pick<Line, "task" | "slot">) {
   const { task, slot } = line;
   const marks = copies("mark", task.id, slot);
-  if (marks.length) return write(marks.map((id) => [id, { k: "gone" }]));
-  return write([[newId(), { k: "mark", task: task.id, slot, at: Date.now() }], ...dropSnoozes(task.id, slot)]);
+  if (marks.length) return change(marks.map((id) => [id, { k: "gone" }]), t.did.undone(task.title));
+  return change([[newId(), { k: "mark", task: task.id, slot, at: Date.now() }], ...dropSnoozes(task.id, slot)], t.did.done(task.title));
 }
 
 /** Отметить сделанным после анимации. За эти полсекунды дело могли удалить или отметить с другого устройства */
@@ -180,7 +212,7 @@ export function finish({ task: { id }, slot }: { task: { id: string }; slot: str
 }
 
 export function removeTask(task: WithId<Task>) {
-  return write([task.id, ...copies("mark", task.id), ...copies("snooze", task.id)].map((id) => [id, { k: "gone" }]));
+  return change([task.id, ...copies("mark", task.id), ...copies("snooze", task.id)].map((id) => [id, { k: "gone" }]), t.did.removed(task.title));
 }
 
 /** Отметить разы повторяющегося дела удалёнными */
@@ -197,7 +229,7 @@ export function slotText({ task, slot }: Pick<Line, "task" | "slot">): string {
 
 /** Удалить один раз повторяющегося дела */
 export const removeOne = (line: Pick<Line, "task" | "slot">) =>
-  write(dropSlots(line.task.id, [line.slot]));
+  change(dropSlots(line.task.id, [line.slot]), t.did.removed(`${line.task.title} — ${slotText(line)}`));
 
 /** Удалить этот раз и все следующие: повтор заканчивается, прошлое остаётся */
 export function removeNext({ task, slot }: Pick<Line, "task" | "slot">) {
@@ -212,25 +244,29 @@ export function removeNext({ task, slot }: Pick<Line, "task" | "slot">) {
   const later = [...getSnapshot().snoozes.values()].filter((x) => x.task === task.id && x.slot > slot).flatMap((x) => dropSnoozes(task.id, x.slot));
   // Последний день — этот, а его разы отмечены удалёнными: иначе дело «до отметки» вернуло бы в список прошлый раз
   const drop = dropSlots(task.id, [...new Set([slot, ...today.filter((x) => x > slot)])]);
-  const changes = new Map<string, Data>([[task.id, { ...plain(task), rule: { ...task.rule, end: fmtDay(day) } }], ...later, ...drop]);
-  return write([...changes]);
+  // Будущий раз могли уже перенести на другой день: он тоже уходит
+  const moved = task.moved && Object.fromEntries(Object.entries(task.moved).filter(([x]) => x <= slot));
+  const changes = new Map<string, Data>([[task.id, { ...plain(task), moved, rule: { ...task.rule, end: fmtDay(day) } }], ...later, ...drop]);
+  return change([...changes], t.did.removedNext(task.title, slotText({ task, slot })));
 }
 
-export const addNote = (text: string) => write([[newId(), { k: "note", text, created: Date.now() }]]);
+export const addNote = (text: string) => change([[newId(), { k: "note", text, created: Date.now() }]], t.did.addedNote);
 export const editNote = (n: WithId<Note>, text: string) => write([[n.id, { k: "note", text, created: n.created }]]);
-export const removeNote = (n: WithId<Note>) => write([[n.id, { k: "gone" }]]);
+export const removeNote = (n: WithId<Note>) => change([[n.id, { k: "gone" }]], t.did.removedNote);
 
 export const saveCategory = (id: string, name: string, color: string, created = Date.now()) => write([[id, { k: "cat", name, color, created }]]);
 export function removeCategory(id: string) {
+  const name = getSnapshot().cats.find((x) => x.id === id)?.name ?? "";
   const used = getSnapshot().tasks.filter((x) => x.cat === id);
-  return write([[id, { k: "gone" }], ...used.map((x): [string, Data] => [x.id, { ...plain(x), cat: undefined }])]);
+  return change([[id, { k: "gone" }], ...used.map((x): [string, Data] => [x.id, { ...plain(x), cat: undefined }])], t.did.removed(name), { where: "cats" });
 }
 
 export const saveBlock = (id: string, name: string, created = Date.now()) => write([[id, { k: "block", name, created }]]);
 /** Дела остаются: без блока они стоят в «В течение дня» */
 export function removeBlock(id: string) {
+  const name = getSnapshot().blocks.find((x) => x.id === id)?.name ?? "";
   const own = getSnapshot().tasks.filter((x) => x.block === id);
-  return write([[id, { k: "gone" }], ...own.map((x): [string, Data] => [x.id, { ...plain(x), block: undefined }])]);
+  return change([[id, { k: "gone" }], ...own.map((x): [string, Data] => [x.id, { ...plain(x), block: undefined }])], t.did.removed(name), { where: "blocks" });
 }
 /** Поставить блок дня на место to среди всех */
 export function moveBlock(id: string, to: number) {
@@ -247,7 +283,7 @@ export const focusFull = (year: number) => getSnapshot().goals.filter((g) => g.y
 
 export function addGoal(title: string, year: number, id = newId()) {
   void navigator.storage?.persist?.().catch(() => {});
-  return write([[id, { k: "goal", title: title.slice(0, 300), year, created: Date.now() }]]);
+  return change([[id, { k: "goal", title: title.slice(0, 300), year, created: Date.now() }]], t.did.goalAdded(title));
 }
 /** Карточка могла дописать текст уже после удаления цели — не воскрешаем её */
 export function editGoal(id: string, patch: Partial<Goal>) {
@@ -256,29 +292,30 @@ export function editGoal(id: string, patch: Partial<Goal>) {
 }
 export const focusGoal = (id: string, on: boolean) => {
   const g = goalNow(id);
-  return g ? editGoal(id, { focus: on ? focusQuarter(g.year, nowParts().day) : undefined, done: undefined }) : Promise.resolve();
+  return g ? change([[id, { ...bare(g), focus: on ? focusQuarter(g.year, nowParts().day) : undefined, done: undefined }]], t.did.changed(g.title)) : Promise.resolve();
 };
 /** Новый квартал, цели в фокусе те же */
 export function keepFocus(year: number) {
   const focus = focusQuarter(year, nowParts().day);
-  return write(getSnapshot().goals.filter((g) => g.year === year && inFocus(g)).map((g) => [g.id, { ...bare(g), focus }]));
+  const own = getSnapshot().goals.filter((g) => g.year === year && inFocus(g));
+  return change(own.map((g) => [g.id, { ...bare(g), focus }]), t.did.changed(own.map((g) => g.title).join(", ")));
 }
 export function reachGoal(id: string) {
   const g = goalNow(id);
-  return g ? write([[id, { ...bare(g), focus: undefined, done: Date.now() }]]) : Promise.resolve();
+  return g ? change([[id, { ...bare(g), focus: undefined, done: Date.now() }]], t.did.reached(g.title)) : Promise.resolve();
 }
 export function carryGoal(id: string, year: number) {
   const g = goalNow(id);
-  return g ? write([[id, { ...bare(g), year, focus: undefined }]]) : Promise.resolve();
+  return g ? change([[id, { ...bare(g), year, focus: undefined }]], t.did.goalMoved(g.title, year)) : Promise.resolve();
 }
 export function moveGoal(list: WithId<Goal>[], id: string, to: number) {
   const fresh = list.flatMap((x) => goalNow(x.id) ?? []);
   const changes = reorder(fresh, id, Math.min(to, fresh.length - 1)).map(([x, pos]): [string, Data] => [x, { ...bare(goalNow(x)!), pos }]);
-  if (changes.length) void save(changes);
+  if (changes.length) void save(changes, told(changes, t.did.moved(goalNow(id)!.title)));
 }
 /** Дела остаются, только без пометки */
 export function removeGoal(g: WithId<Goal>) {
   const own = getSnapshot().tasks.filter((x) => x.goal === g.id);
-  return write([[g.id, { k: "gone" }], ...own.map((x): [string, Data] => [x.id, { ...plain(x), goal: undefined }])]);
+  return change([[g.id, { k: "gone" }], ...own.map((x): [string, Data] => [x.id, { ...plain(x), goal: undefined }])], t.did.removed(g.title));
 }
 export { newId, setNotice };

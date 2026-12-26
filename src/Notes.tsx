@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NoticeLine } from "./AddBar";
+import { useRemove } from "./remove";
 import { addNote, editNote, removeNote, setNotice } from "./core/actions";
 import { t } from "./core/lang";
 import { MAX_NOTE, type Note, type WithId } from "./core/types";
@@ -48,6 +49,7 @@ const start = (text: string) => text.replace(/^\s*\n/, "").trimEnd().split("\n",
 
 function Row({ n, open, onOpen: turn }: { n: WithId<Note>; open: boolean; onOpen: () => void }) {
   const [long, setLong] = useState(0);
+  const remove = useRemove(() => void removeNote(n));
   const onOpen = () => { setLong(0); turn(); };
   // Слишком длинный текст не сохранён: нажатие мимо его бы потеряло
   useAway(open && !long ? onOpen : null);
@@ -68,7 +70,7 @@ function Row({ n, open, onOpen: turn }: { n: WithId<Note>; open: boolean; onOpen
             if (text.trim()) void editNote(n, text);
           }} />
           {long > 0 && <p className="error" role="alert">{t.notes.long(long, MAX_NOTE)}</p>}
-          <div className="ends"><button className="link danger" onClick={() => void removeNote(n)}>{t.card.remove}</button></div>
+          <div className="ends">{remove.button}</div>
         </div>
       )}
     </li>

@@ -21,7 +21,8 @@ type Bytes = Uint8Array<ArrayBuffer>;
  * Запись изменили после отправки — в sblob лежит серверная версия: с ней сверяемся, объединяя правки.
  */
 interface Row { id: string; rev: number; at: number; blob: Bytes; srev?: number; sblob?: Bytes }
-export interface Notice { text: string }
+/** undo — вернуть всё как было до этого действия; where — показать не под полем, а в этом разделе настроек */
+export interface Notice { text: string; undo?: () => void; where?: "cats" | "blocks" }
 /** Экраны, у которых есть подсказка */
 export const SCREENS = ["day", "goals", "backlog", "notes"] as const;
 export type Screen = (typeof SCREENS)[number];
@@ -390,13 +391,13 @@ let afterWrite = () => {};
 export const onWrite = (fn: () => void) => void (afterWrite = fn);
 
 /** Записать изменения: экран обновляется сразу, шифрование и запись — следом, по очереди */
-export function write(changes: [string, Data][]) {
+export function write(changes: [string, Data][], notice: Notice | null = null) {
   const at = Date.now();
   const batch = { changes };
   pending.add(batch);
   for (const [id, data] of changes) entries.set(id, data);
   version++;
-  emit({ notice: null });
+  emit({ notice });
   queue = queue
     .then(() => commit(changes, at))
     .then(() => {
@@ -596,7 +597,7 @@ export function switchCode(next: string, state: SyncState, skip: string[] = []):
 export const setBell = (bell: Snapshot["bell"]) => emit({ bell });
 export const setNotice = (notice: Notice | null) => emit({ notice });
 
-/** Как записи выглядят сейчас */
+/** Как записи выглядят сейчас — чтобы действие можно было отменить */
 export const before = (ids: string[]): [string, Data][] => ids.map((id) => [id, entries.get(id) ?? { k: "gone" }]);
 
 /** Настройки этого устройства: в резервную копию и на другие устройства не попадают */

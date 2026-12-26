@@ -6,6 +6,7 @@ import { t } from "./core/lang";
 import type { Snapshot } from "./core/store";
 import { useDrag } from "./drag";
 import { Hint } from "./Hint";
+import { useStay } from "./stay";
 import { Fresh, TaskRow } from "./TaskRow";
 
 export function Backlog({ s, now }: { s: Snapshot; now: ReturnType<typeof nowParts> }) {
@@ -17,7 +18,8 @@ export function Backlog({ s, now }: { s: Snapshot; now: ReturnType<typeof nowPar
   const all = s.tasks.filter((x) => x.rule.backlog && isOpen(x, s.marks));
   const cats = s.cats.filter((c) => all.some((x) => x.cat === c.id));
   const picked = cats.some((c) => c.id === cat) ? cat : null;
-  const list = all.filter((x) => x !== fresh && (!picked || x.cat === picked));
+  const real = all.filter((x) => x !== fresh && (!picked || x.cat === picked));
+  const { list } = useStay(open, { list: real }, real.find((x) => x.id === open), () => s.tasks.find((x) => x.id === open && isOpen(x, s.marks))).lists;
   const grip = useDrag(list.map((x) => x.id), (id, to) => moveTask(list, id, to));
   return (
     <>
@@ -38,7 +40,7 @@ export function Backlog({ s, now }: { s: Snapshot; now: ReturnType<typeof nowPar
       {!list.length && !fresh && <p className="empty">{t.notes.none}</p>}
       <ul>
         {list.map((task, i) => (
-          <TaskRow key={task.id} line={{ task, slot: ONCE, min: null, done: false }} s={s} now={now} open={open === task.id} grip={grip(i)} onOpen={() => { setOpen(open === task.id ? null : task.id); setFresh(null); }} />
+          <TaskRow key={task.id} line={task.rule.backlog ? { task, slot: ONCE, min: null, done: false } : nextLine(task, s.marks, now.day, now.min)} s={s} now={now} open={open === task.id} grip={grip(i)} onOpen={() => { setOpen(open === task.id ? null : task.id); setFresh(null); }} />
         ))}
       </ul>
     </>

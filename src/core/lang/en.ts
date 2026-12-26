@@ -9,7 +9,7 @@ const nth = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : (["th", 
 
 export const en: Dict = {
   tabs: { label: "Sections", day: "Tasks", goals: "Goals", backlog: "Later", notes: "Notes", settings: "Settings" },
-  common: { cancel: "Cancel", add: "Add", copy: "Copy", copied: "Copied", more: "More", rest: "more", wait: "One moment…", failed: (why) => `That didn’t work: ${why}.` },
+  common: { cancel: "Cancel", add: "Add", undo: "Undo", copy: "Copy", copied: "Copied", more: "More", rest: "more", wait: "One moment…", failed: (why) => `That didn’t work: ${why}.` },
 
   lock: {
     lock: "Lock",
@@ -65,6 +65,22 @@ export const en: Dict = {
     until: (date) => `, until ${date}`,
   },
   when: { backlog: "for later", thisWeek: "this week", week: (range) => `week of ${range}` },
+  did: {
+    added: (title, when) => `Added: ${title} — ${when}`,
+    addedMany: (n, when) => `Added: ${count(n, "task", "tasks")}${when && ` — ${when}`}`,
+    changed: (title) => `Changed: ${title}`,
+    moved: (title) => `Moved: ${title}`,
+    remind: (time, title) => `Will remind you at ${time}: ${title}`,
+    done: (title) => `Done: ${title}`,
+    undone: (title) => `Unticked: ${title}`,
+    removed: (title) => `Deleted: ${title}`,
+    removedNext: (title, day) => `Deleted: ${title} — from ${day} on`,
+    addedNote: "Note added",
+    removedNote: "Note deleted",
+    goalAdded: (title) => `Goal added: ${title}`,
+    reached: (title) => `Goal reached: ${title}`,
+    goalMoved: (title, year) => `Moved to ${year}: ${title}`,
+  },
   estimate: { min: "m", hour: "h" },
   counts: { goals: (n) => count(n, "goal", "goals"), tasks: (n) => count(n, "task", "tasks"), cats: (n) => count(n, "category", "categories"), shop: (n) => count(n, "shopping item", "shopping items"), notes: (n) => count(n, "note", "notes") },
 
@@ -128,6 +144,7 @@ export const en: Dict = {
     moveHow: "Up and down arrow keys",
     fold: "Collapse",
     lastWeek: "from last week",
+    movedFrom: (date) => `moved from ${date}`,
     sinceWeek: (date) => `from the week of ${date}`,
     since: (date, n) => `not done since ${date} · ${count(n, "day", "days")}`,
     snoozed: (time) => `snoozed until ${time}`,
@@ -138,7 +155,7 @@ export const en: Dict = {
     when: "When",
     estimate: "How long it takes", zero: "Waiting: nothing needed from me, takes no time", wait: "waiting",
     category: "Category", block: "Block", noBlock: "No block", noCat: "No category", addCat: "+ New category", newCat: "New category", ok: "Done",
-    note: "Note", remove: "Delete", close: "Done", goalIs: (title: string) => `Goal: ${title}`,
+    note: "Note", remove: "Delete", removeSure: "Really delete?", close: "Collapse", goalIs: (title: string) => `Goal: ${title}`,
     removeOne: (when) => `Only this one, ${when}`, removeNext: "This and all future ones", removeAll: "All, including past ones",
     repeat: "Repeat", once: "Doesn’t repeat", daily: "Every day", days: "Every N days", weekly: "By weekday", monthly: "Every month", yearly: "Every year",
     date: "Date",
@@ -146,6 +163,7 @@ export const en: Dict = {
     monthDay: ["on day ", ""], monthDayLabel: "Day of the month",
     weekdays: "Days of the week",
     carry: "Move to the next day until I check it off",
+    pastHow: (date) => `The task stays on today because it moves to the next day. To put it on ${date}, tap the arrow.`,
     till: "to", end: "End time", moreTime: "One more time", addTime: "+ time", time: "Time", timeFormat: "HH:MM", removeTime: (time) => `Remove ${time}`,
   },
 

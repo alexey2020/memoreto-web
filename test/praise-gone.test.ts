@@ -17,7 +17,7 @@ it("прежняя настройка: отметка молчит, назван
   await act.addTask("Тайное дело", { type: "once", backlog: true });
   await act.toggle({ task: store.getSnapshot().tasks[0], slot: "1" });
   await new Promise((r) => setTimeout(r, 20));
-  expect(store.getSnapshot()).toMatchObject({ notice: null, morning: 480, place: "Работа" });
+  expect(store.getSnapshot()).toMatchObject({ notice: { text: expect.stringMatching(/^(Сделано|Done|Farita): /) }, morning: 480, place: "Работа" });
   expect(calls.filter((x) => /praise|parse|Тайное/.test(x))).toEqual([]);
 });
 

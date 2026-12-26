@@ -9,7 +9,7 @@ const wdShort = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
 export const ru = {
   tabs: { label: "Разделы", day: "Дела", goals: "Цели", backlog: "Потом", notes: "Заметки", settings: "Настройки" },
-  common: { cancel: "Отмена", add: "Добавить", copy: "Скопировать", copied: "Скопировано", more: "Дополнительно", rest: "ещё", wait: "Минуту…", failed: (why: string) => `Не получилось: ${why}.` },
+  common: { cancel: "Отмена", add: "Добавить", undo: "Отмена", copy: "Скопировать", copied: "Скопировано", more: "Дополнительно", rest: "ещё", wait: "Минуту…", failed: (why: string) => `Не получилось: ${why}.` },
 
   lock: {
     lock: "Заблокировать",
@@ -75,6 +75,23 @@ export const ru = {
     backlog: "на потом",
     thisWeek: "на этой неделе",
     week: (range: string) => `на неделе ${range}`,
+  },
+  /** Что сделано последним действием: строка под полем, рядом «Отмена» */
+  did: {
+    added: (title: string, when: string) => `Добавлено: ${title} — ${when}`,
+    addedMany: (n: number, when: string) => `Добавлено: ${count(n, "дело", "дела", "дел")}${when && ` — ${when}`}`,
+    changed: (title: string) => `Изменено: ${title}`,
+    moved: (title: string) => `Переставлено: ${title}`,
+    remind: (time: string, title: string) => `Напомню в ${time}: ${title}`,
+    done: (title: string) => `Сделано: ${title}`,
+    undone: (title: string) => `Отметка снята: ${title}`,
+    removed: (title: string) => `Удалено: ${title}`,
+    removedNext: (title: string, day: string) => `Удалено: ${title} — начиная с ${day}`,
+    addedNote: "Заметка добавлена",
+    removedNote: "Заметка удалена",
+    goalAdded: (title: string) => `Цель добавлена: ${title}`,
+    reached: (title: string) => `Цель достигнута: ${title}`,
+    goalMoved: (title: string, year: number) => `Перенесено на ${year}: ${title}`,
   },
   estimate: { min: "м", hour: "ч" },
   counts: {
@@ -149,6 +166,7 @@ export const ru = {
     moveHow: "Стрелки вверх и вниз",
     fold: "Свернуть",
     lastWeek: "с прошлой недели",
+    movedFrom: (date: string) => `перенесено с ${date}`,
     sinceWeek: (date: string) => `с недели ${date}`,
     since: (date: string, n: number) => `не сделано с ${date} · ${count(n, "день", "дня", "дней")}`,
     snoozed: (time: string) => `отложено до ${time}`,
@@ -159,7 +177,7 @@ export const ru = {
     when: "Когда",
     estimate: "Сколько займёт", zero: "Жду: от меня ничего не нужно, времени не займёт", wait: "жду",
     category: "Категория", block: "Блок", noBlock: "Без блока", noCat: "Без категории", addCat: "+ Новая категория", newCat: "Новая категория", ok: "Готово",
-    note: "Заметка", remove: "Удалить", close: "Готово", goalIs: (title: string) => `Цель: ${title}`,
+    note: "Заметка", remove: "Удалить", removeSure: "Точно удалить?", close: "Свернуть", goalIs: (title: string) => `Цель: ${title}`,
     removeOne: (when: string) => `Только эту, ${when}`, removeNext: "Эту и все будущие", removeAll: "Все, вместе с прошлыми",
     repeat: "Повтор", once: "Не повторять", daily: "Каждый день", days: "Раз в N дней", weekly: "По дням недели", monthly: "Каждый месяц", yearly: "Каждый год",
     date: "Дата",
@@ -167,6 +185,7 @@ export const ru = {
     monthDay: ["", " числа"], monthDayLabel: "Число месяца",
     weekdays: "Дни недели",
     carry: "Переносить на следующий день, пока не отмечу",
+    pastHow: (date: string) => `Дело осталось на сегодня, потому что включён перенос. Чтобы оно встало на ${date}, нажмите на стрелку.`,
     till: "до", end: "Время окончания", moreTime: "Ещё одно время", addTime: "+ время", time: "Время", timeFormat: "ЧЧ:ММ", removeTime: (time: string) => `Убрать ${time}`,
   },
 

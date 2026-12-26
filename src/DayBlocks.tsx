@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Told } from "./AddBar";
 import { moveBlock, newId, removeBlock, saveBlock } from "./core/actions";
 import type { Builtin } from "./core/blocks";
 import { ONCE } from "./core/day";
@@ -40,6 +41,7 @@ export function DayBlocks({ s }: { s: Snapshot }) {
         })}
       </ul>
       <button className="btn" onClick={add}>{t.settings.addBlock}</button>
+      {s.notice?.where === "blocks" && <Told notice={s.notice} />}
     </section>
   );
 }

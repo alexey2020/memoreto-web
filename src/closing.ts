@@ -37,8 +37,10 @@ function fold(row: HTMLElement): Animation[] {
   });
 }
 
-/** Отметка «сделано» с анимацией. Повторное нажатие, пока строка видна, её снимает */
-export function useClosing(line: Line) {
+/** Отметка «сделано» с анимацией. Повторное нажатие, пока строка видна, её снимает. onEnd — отметка поставлена, строку сложили */
+export function useClosing(line: Line, onEnd: () => void) {
+  const end = useRef(onEnd);
+  useEffect(() => { end.current = onEnd; });
   const row = useRef<HTMLLIElement>(null);
   const [closing, setClosing] = useState<Line | null>(null);
   const cancelled = useRef(false);
@@ -53,9 +55,8 @@ export function useClosing(line: Line) {
       complete(closing);
     };
     let moves: Animation[] = [];
-    // Только что добавленное дело остаётся под полем и сделанным: складывать его незачем
-    const folding = setTimeout(() => { if (!CALM.matches && !row.current!.closest(".fresh")) moves = fold(row.current!); }, LOOK);
-    const ending = setTimeout(() => { save(); setClosing(null); }, LOOK + FOLD);
+    const folding = setTimeout(() => { if (!CALM.matches) moves = fold(row.current!); }, LOOK);
+    const ending = setTimeout(() => { save(); setClosing(null); end.current(); }, LOOK + FOLD);
     // Страницу закрывают или сворачивают — ждать нельзя
     const hide = () => { if (document.hidden) save(); };
     document.addEventListener("visibilitychange", hide, true);

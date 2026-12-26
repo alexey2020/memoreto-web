@@ -35,6 +35,15 @@ export const endOf = (t: Pick<Task, "event" | "rule" | "end">) => (t.end && isEv
 /** «10:00» или «10:00–19:00» */
 export const span = (t: Pick<Task, "event" | "rule" | "end">, min: number) => { const end = endOf(t); return end ? `${fmtMinutes(min)}–${end}` : fmtMinutes(min); };
 
+/** Во сколько перенесённый раз: в своё время, а если его у дела сменили — в новое */
+export function movedMin(task: Task, slot: string): number | null {
+  const all = slotsOf(task);
+  return all.find((m) => m !== null && fmtMinutes(m) === slot.slice(11)) ?? (all.length === 1 ? all[0] : null);
+}
+/** Неотмеченный раз, который перенесли на этот день */
+export const movedOn = (task: WithId<Task>, marks: Marks, day: number) =>
+  Object.keys(task.moved ?? {}).find((slot) => parseDate(task.moved![slot]) === day && !marks.get(task.id)?.has(slot));
+
 export const isOpen = (t: WithId<Task>, marks: Marks) => t.rule.type !== "once" || !marks.get(t.id)?.has(ONCE);
 
 /** Ближайшее срабатывание дела, на каком бы дне оно ни стояло: для карточки только что добавленного */
@@ -44,8 +53,10 @@ export function nextLine(task: WithId<Task>, marks: Marks, today: number, now: n
   const all = r.week || r.backlog ? [null] : slotsOf(task);
   if (r.type === "once") return line(ONCE, all[0] ?? null);
   for (let d = today; d < today + 800; d++) {
+    const moved = movedOn(task, marks, d);
+    if (moved) return { ...line(moved, movedMin(task, moved)), since: parseDate(moved.slice(0, 10)) ?? undefined };
     if (!matchesDay(r, d)) continue;
-    const min = all.find((m) => (m === null || d > today || m > now) && !marks.get(task.id)?.get(slotKey(d, m))?.off);
+    const min = all.find((m) => (m === null || d > today || m > now) && !task.moved?.[slotKey(d, m)] && !marks.get(task.id)?.get(slotKey(d, m))?.off);
     if (min !== undefined) return line(slotKey(d, min), min);
   }
   return line(slotKey(today, all[0] ?? null), all[0] ?? null);
@@ -68,7 +79,8 @@ function matches(rule: Rule, day: number): boolean {
  */
 function unpaid(task: WithId<Task>, marks: Iterable<string>, today: number, from: number): number[] {
   const slots = slotsOf(task);
-  const own = [...marks];
+  // Сегодняшний раз и отмеченные заранее прошлых не закрывают
+  const own = [...marks].filter((x) => { const d = parseDate(x.slice(0, 10)); return d === null || d < today || !matches(task.rule, d); });
   const days: number[] = [];
   for (let d = from; d < today; d++) if (matches(task.rule, d)) days.push(d);
   return days.filter((d) => {
@@ -136,7 +148,8 @@ export function buildDay(tasks: WithId<Task>[], marks: Marks, day: number, today
       }
       // «До отметки» ждёт с этого дня каждый день; без этого — только в тот день
       const shown = r.carry ? (day === today ? at <= today : day === at && at > today) : day === at;
-      if (shown) v.allDay.push({ task, slot, min: null, done: false, since: parseDate(slot.slice(0, 10)) ?? undefined });
+      // В день, на который перенесли, — в своё время; дальше ждёт, как просроченное, без времени
+      if (shown) add({ task, slot, min: day === at ? movedMin(task, slot) : null, done: false, since: parseDate(slot.slice(0, 10)) ?? undefined });
     }
 
     const born = localDay(task.created, tz);

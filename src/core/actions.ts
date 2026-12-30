@@ -5,9 +5,8 @@ import { backlogTop, distinct, insert, reorder } from "./order";
 import { carried } from "./carry";
 import { t } from "./lang";
 import { dayParts, fmtDay, fmtMinutes, localDay, localMinutes, localToUtc, matchesDay, parseDate, weekStart, type Rule } from "./schedule";
-import { before, copies, getSnapshot, newId, saveShared, setNotice, TZ, write as save, type Notice } from "./store";
+import { before, copies, getSnapshot, newId, saveShared, setNotice, TZ, write, type Notice } from "./store";
 import { same } from "./merge";
-import { featuresOf, used } from "./usage";
 import { snoozeKey } from "./wake";
 import { dateText, describeRule, weekRange } from "./words";
 import type { Data, Goal, Note, Task, WithId } from "./types";
@@ -16,13 +15,6 @@ export { TZ };
 export const nowParts = () => ({ day: localDay(Date.now(), TZ), min: localMinutes(Date.now(), TZ) });
 
 const plain = ({ id: _, ...task }: WithId<Task>): Task => task;
-
-/** Записать то, что человек сделал сам. Перестановка и импорт сюда не относятся: по ним не понять, чем пользуются. */
-function write(changes: [string, Data][], notice: Notice | null = null) {
-  const saved = save(changes, notice);
-  used(...featuresOf(changes, getSnapshot().tasks));
-  return saved;
-}
 
 /** Дату и время набирают по цифре: правки одного дела подряд отменяются вместе */
 const TOGETHER = 3000;
@@ -38,7 +30,7 @@ function told(changes: [string, Data][], text: string, { key, where }: { key?: s
     undo: () => {
       // Запись успели изменить с другого устройства — ту правку не затираем
       const fresh = new Map(before([...back.keys()]));
-      void save([...back].filter(([id, x]) => same(fresh.get(id), x.now)).map(([id, x]) => [id, x.was]));
+      void write([...back].filter(([id, x]) => same(fresh.get(id), x.now)).map(([id, x]) => [id, x.was]));
     },
   };
   last = { notice, key, at: Date.now(), back };
@@ -71,13 +63,10 @@ export function addTasks(list: { title: string; rule: Rule; end?: string }[], ca
   const at = Date.now();
   const tops = backlogTop(getSnapshot().tasks, list.length);
   const when = new Set(list.map((x) => whenText(x.rule, nowParts().day, x.end)));
-  const saved = change(
+  return change(
     list.map(({ title, rule, end }, i) => [i ? newId() : first, { k: "task", title: title.slice(0, 300), rule: end ? rule : carried(rule, nowParts().day), est: null, ...(end && { event: true, end }), created: at + i, ...(rule.backlog && { pos: tops[i] }), ...(cat && { cat }), ...(goal && { goal }), ...(block && { block }) }]),
     list.length === 1 ? t.did.added(list[0].title, [...when][0]) : t.did.addedMany(list.length, when.size === 1 ? [...when][0] : ""),
   );
-  // После записи: первое дело закрывает приветствие, а до этого ничего не считаем
-  if (list.length > 1) used("many");
-  return saved;
 }
 export const addTask = (title: string, rule: Rule, cat?: string) => addTasks([{ title, rule }], cat);
 
@@ -102,7 +91,7 @@ export function moveTask(list: WithId<Task>[], id: string, to: number) {
   const [tasks, at] = distinct(list, id, to);
   const fresh = tasks.flatMap((x) => now.get(x.id) ?? []);
   const changes = reorder(fresh, id, Math.min(at, fresh.length - 1)).map(([x, pos]): [string, Data] => [x, { ...plain(now.get(x)!), pos }]);
-  if (changes.length) void save(changes, told(changes, t.did.moved(now.get(id)!.title)));
+  if (changes.length) void write(changes, told(changes, t.did.moved(now.get(id)!.title)));
 }
 
 /** Переложили в другой блок того же дня: patch — что от этого меняется в деле, spot — место в списке, куда положили */
@@ -130,11 +119,22 @@ export function snooze(line: Pick<Line, "task" | "slot">, minutes: number) {
 export const unsnooze = (line: Pick<Line, "task" | "slot">) => change(dropSnoozes(line.task.id, line.slot), t.did.changed(line.task.title));
 export const clock = (ms: number) => fmtMinutes(localMinutes(ms, TZ));
 
+/** Начатые сегодня разы дела, кроме slot. Вчерашние уже не в счёт */
+function begun(task: Task, slot: string) {
+  const rest = Object.entries(task.started ?? {}).filter(([x, at]) => x !== slot && localDay(at, TZ) === nowParts().day);
+  return rest.length ? Object.fromEntries(rest) : undefined;
+}
+/** Дело в работе. Отметка «сделано» начало не стирает: снимут её — дело снова в работе */
+export const begin = ({ task, slot }: Pick<Line, "task" | "slot">) =>
+  change([[task.id, { ...plain(task), started: { ...begun(task, slot), [slot]: Date.now() } }]], t.did.started(task.title));
+export const unbegin = ({ task, slot }: Pick<Line, "task" | "slot">) =>
+  change([[task.id, { ...plain(task), started: begun(task, slot) }]], t.did.changed(task.title));
+
 /** Перенести один раз повторяющегося дела на день; на его собственный день — значит, вернуть. Отложенное напоминание о нём больше не нужно */
 export function moveSlot(task: WithId<Task>, slot: string, day: number) {
   const { [slot]: _was, ...rest } = task.moved ?? {};
   const moved = slot.slice(0, 10) === fmtDay(day) ? rest : { ...rest, [slot]: fmtDay(day) };
-  const changes: [string, Data][] = [[task.id, { ...plain(task), moved: Object.keys(moved).length ? moved : undefined }], ...dropSnoozes(task.id, slot)];
+  const changes: [string, Data][] = [[task.id, { ...plain(task), moved: Object.keys(moved).length ? moved : undefined, ...(day > nowParts().day && { started: begun(task, slot) }) }], ...dropSnoozes(task.id, slot)];
   return change(changes, `${task.title} — ${dayName(day, nowParts().day)}`);
 }
 
@@ -153,7 +153,10 @@ export function schedule(task: WithId<Task>, rule: Rule, spot?: { list: WithId<T
   const since = !stacks(rule) ? undefined : stacks(task.rule) && rule.type === task.rule.type ? task.since : nowParts().day - 31;
   // Перенесённые разы остаются, пока дело повторяется так же
   const moved = rule.type !== "once" && rule.type === task.rule.type ? task.moved : undefined;
-  const changes: [string, Data][] = [[task.id, { ...plain(task), rule, since, moved, pos: places.get(task.id) ?? pos, ...extra }]];
+  // Отложили начатое дело или сменили повтор — оно больше не в работе
+  const stays = rule.type === "once" ? task.rule.type === "once" && !rule.week && !rule.backlog && parseDate(rule.date)! <= nowParts().day
+    : same({ ...rule, carry: undefined }, { ...task.rule, carry: undefined });
+  const changes: [string, Data][] = [[task.id, { ...plain(task), rule, since, moved, started: stays ? task.started : undefined, pos: places.get(task.id) ?? pos, ...extra }]];
   // Между соседями не было промежутка: они чуть сдвинулись
   for (const [id, pos] of places) if (id !== task.id) changes.push([id, { ...plain(now.get(id)!), pos }]);
   changes.push(...copies("mark", task.id, ONCE).map((id): [string, Data] => [id, { k: "gone" }]));
@@ -261,6 +264,13 @@ export function removeCategory(id: string) {
   return change([[id, { k: "gone" }], ...used.map((x): [string, Data] => [x.id, { ...plain(x), cat: undefined }])], t.did.removed(name), { where: "cats" });
 }
 
+/** Поставить категорию на место to среди всех */
+export function moveCategory(id: string, to: number) {
+  const catOrder = getSnapshot().cats.map((x) => x.id).filter((x) => x !== id);
+  catOrder.splice(to, 0, id);
+  void saveShared({ catOrder });
+}
+
 export const saveBlock = (id: string, name: string, created = Date.now()) => write([[id, { k: "block", name, created }]]);
 /** Дела остаются: без блока они стоят в «В течение дня» */
 export function removeBlock(id: string) {
@@ -311,7 +321,7 @@ export function carryGoal(id: string, year: number) {
 export function moveGoal(list: WithId<Goal>[], id: string, to: number) {
   const fresh = list.flatMap((x) => goalNow(x.id) ?? []);
   const changes = reorder(fresh, id, Math.min(to, fresh.length - 1)).map(([x, pos]): [string, Data] => [x, { ...bare(goalNow(x)!), pos }]);
-  if (changes.length) void save(changes, told(changes, t.did.moved(goalNow(id)!.title)));
+  if (changes.length) void write(changes, told(changes, t.did.moved(goalNow(id)!.title)));
 }
 /** Дела остаются, только без пометки */
 export function removeGoal(g: WithId<Goal>) {

@@ -17,7 +17,7 @@ export const fmtEstimate = (min: number) => (!min ? "0" : min % 60 ? `${min}${t.
 
 /**
  * Сумма по делам дня: «1 ч 30 м», а если часть дел без оценки — «1 ч 30 м + ?».
- * end — во сколько всё закончится: «1 ч 30 м → 19:40 + ?».
+ * end — во сколько всё закончится: «1 ч 30 м · до 19:40 + ?».
  * Дела с оценкой 0 ничего не добавляют. Складывать нечего — пустая строка.
  */
 export function estimateTotal(list: (number | null)[], end?: string): string {
@@ -25,7 +25,7 @@ export function estimateTotal(list: (number | null)[], end?: string): string {
   if (!sum) return "";
   const h = Math.floor(sum / 60);
   const m = sum % 60;
-  return `${[h && `${h} ${t.estimate.hour}`, m && `${m} ${t.estimate.min}`].filter(Boolean).join(" ")}${end ? ` → ${end}` : ""}${list.some((x) => x === null) ? " + ?" : ""}`;
+  return `${[h && `${h} ${t.estimate.hour}`, m && `${m} ${t.estimate.min}`].filter(Boolean).join(" ")}${end ? ` · ${t.estimate.until(end)}` : ""}${list.some((x) => x === null) ? " + ?" : ""}`;
 }
 
 /**

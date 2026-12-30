@@ -33,7 +33,7 @@ export function DayBlocks({ s }: { s: Snapshot }) {
             <li key={id} className="task">
               <div className="row">
                 <span className="what" {...grip(i)?.row}>{name}</span>
-                {id === "goals" && <button className={s.hideGoals ? "chip" : "chip on"} aria-pressed={!s.hideGoals} onClick={() => void setHideGoals(!s.hideGoals)}>{t.settings.showGoals}</button>}
+                {id === "goals" && <button className={s.hideGoals ? "chip" : "chip on"} aria-label={`${name}: ${s.hideGoals ? t.settings.goalsHidden : t.settings.goalsShown}`} onClick={() => void setHideGoals(!s.hideGoals)}>{s.hideGoals ? t.settings.goalsHidden : t.settings.goalsShown}</button>}
                 <GripButton grip={grip(i)!} label={t.settings.moveBlock(name)} />
               </div>
             </li>

@@ -48,3 +48,10 @@ export function insert(rest: Placed[], id: string, to: number): [string, number]
   }
   return out;
 }
+
+/** Как расставил человек: сначала названные в saved, остальные следом в прежнем порядке. Сломанный список — как будто его нет */
+export function inOrder<T extends { id: string }>(saved: unknown, list: T[]): T[] {
+  const at = new Map((Array.isArray(saved) ? saved : []).map((id, i) => [id, i]));
+  const place = (x: T) => at.get(x.id) ?? Infinity;
+  return [...list].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+}

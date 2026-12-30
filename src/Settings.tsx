@@ -1,11 +1,10 @@
 import { BotImport } from "./BotImport";
 import { useState } from "react";
-import { clock, newId, removeCategory, saveCategory, TZ } from "./core/actions";
+import { clock, moveCategory, newId, removeCategory, saveCategory, TZ } from "./core/actions";
 import { COLORS } from "./core/colors";
 import { lang, t } from "./core/lang";
 import { localDay } from "./core/schedule";
 import { dateText } from "./core/words";
-import { setStats } from "./core/usage";
 import { Choice } from "./Choice";
 import { DayBlocks } from "./DayBlocks";
 import { RingSection } from "./Ring";
@@ -14,6 +13,8 @@ import { BackupError, makeBackup, readBackup, restoreBackup, setAutoParse, type 
 import type { Category, WithId } from "./core/types";
 import { BellSection } from "./Bell";
 import { Told } from "./AddBar";
+import { useDrag, type Grip } from "./drag";
+import { GripButton } from "./TaskRow";
 import { Feedback } from "./Feedback";
 import { Languages } from "./Languages";
 import { SunSection } from "./SunSection";
@@ -24,6 +25,7 @@ declare const __BUILT__: number;
 export function Settings({ s, fromBot }: { s: Snapshot; fromBot: boolean }) {
   const [file, setFile] = useState<{ name: string; copy: ReturnType<typeof readBackup> } | null>(null);
   const [msg, setMsg] = useState("");
+  const grip = useDrag(s.cats.map((c) => c.id), moveCategory);
 
   const download = async () => {
     // Тип без названия: с text/html телефон показал бы страницу вместо того, чтобы сохранить файл
@@ -79,7 +81,7 @@ export function Settings({ s, fromBot }: { s: Snapshot; fromBot: boolean }) {
 
       <section>
         <h2>{t.settings.cats}</h2>
-        <ul>{s.cats.map((c) => <CatRow key={c.id} c={c} />)}</ul>
+        <ul className="cats">{s.cats.map((c, i) => <CatRow key={c.id} c={c} grip={grip(i)} />)}</ul>
         <button className="btn" onClick={() => void saveCategory(newId(), t.settings.newCat, COLORS[s.cats.length % COLORS.length])}>{t.settings.addCat}</button>
         {s.notice?.where === "cats" && <Told notice={s.notice} />}
       </section>
@@ -114,18 +116,10 @@ export function Settings({ s, fromBot }: { s: Snapshot; fromBot: boolean }) {
       <RingSection s={s} />
 
       <section>
-        <h2>{t.stats.title}</h2>
-        <p>{t.stats.what}</p>
-        <Choice label={t.stats.title} off={t.stats.off} on={t.stats.on} value={s.stats} set={setStats} />
-        <p className="hint">{t.stats.detail}</p>
-      </section>
-
-      <section>
         <h2>{t.settings.server}</h2>
         <p className="hint">{s.sync?.on
           ? t.settings.serverSync
           : t.settings.serverAlone}</p>
-        {s.stats && <p className="hint">{t.settings.visits}</p>}
         <p className="hint">{t.settings.phrases}</p>
         <p className="hint more">
           <a href={site("about")} target="_blank" rel="noopener">{t.welcome.about}</a>
@@ -141,13 +135,14 @@ export function Settings({ s, fromBot }: { s: Snapshot; fromBot: boolean }) {
 /** Страница сайта на языке надписей: русская по старому адресу, переводы — под /en/ и /eo/ */
 const site = (page: string) => `https://memoreto.me${lang === "ru" ? "" : `/${lang}`}/${page}/`;
 
-function CatRow({ c }: { c: WithId<Category> }) {
+function CatRow({ c, grip }: { c: WithId<Category>; grip?: Grip }) {
   const [name, setName] = useState(c.name);
   return (
     <li className="cat">
       <button className="swatch" aria-label={t.settings.color} onClick={() => void saveCategory(c.id, c.name, COLORS[(COLORS.indexOf(c.color) + 1) % COLORS.length], c.created)}><i className="dot" style={{ background: c.color }} /></button>
       <input aria-label={t.settings.catName} value={name} maxLength={40} onChange={(e) => { setName(e.target.value); if (e.target.value.trim()) void saveCategory(c.id, e.target.value.trim(), c.color, c.created); }} />
       <button className="x" aria-label={t.settings.removeCat(c.name)} onClick={() => void removeCategory(c.id)}>×</button>
+      {grip && <GripButton grip={grip} label={t.settings.moveCat(c.name)} />}
     </li>
   );
 }

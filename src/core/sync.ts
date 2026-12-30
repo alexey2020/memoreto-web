@@ -3,10 +3,10 @@
  * На сервер уходит только шифротекст; правки объединяет устройство (merge.ts).
  */
 import { t } from "./lang";
-import { newCode, readCode, authToken, withPassword } from "./crypto";
-import { accessCode, askToSaveCode, currentAuth, currentSecret, ensureCode, forgetServer, getLocal, getSnapshot, lockedNow, onWrite, receive, setLocal, setMoving, setSync, setTested, subscribe, switchCode, type Incoming, type SyncState, TZ, unsent, unsentCount, write } from "./store";
+import { authToken, codeOf, dataKey, fromBase64, hintSecret, newCode, open, readCode, seal, toBase64, withPassword } from "./crypto";
+import { accessCode, askToSaveCode, currentAuth, currentSecret, ensureCode, forgetServer, getLocal, getSnapshot, hasPassword, lockedNow, onWrite, passwordHint, receive, setLocal, setMoving, setPasswordHint, setSync, setTested, subscribe, switchCode, type Incoming, type SyncState, TZ, unsent, unsentCount, write } from "./store";
 import { renewKeys, takeMail, type Mail } from "./ring";
-import { RING_CAT, RING_ID, SETTINGS_ID, type Data } from "./types";
+import { RING_CAT, RING_ID, SETTINGS_ID, type Data, type Shared } from "./types";
 import { wakeTimes } from "./wake";
 import { carryOld } from "./carry";
 
@@ -47,10 +47,14 @@ async function silentBell() {
 let afterReset = () => {};
 export const onBellReset = (fn: () => void) => void (afterReset = fn);
 
+/** Состояние синхронизации для экрана */
+const shown = (st?: SyncState) => (st ? { on: st.on, state: "ok" as const, at: st.at, error: st.note ?? "", lost: !st.on && !!st.note && !st.calm } : null);
+
 async function stop(note = "") {
-  await forgetServer({ on: false, seq: 0, at: 0, times: "", made: 0, note });
+  const st: SyncState = { on: false, seq: 0, at: 0, times: "", made: 0, note };
+  await forgetServer(st);
   await setLocal(BROUGHT, undefined);
-  setSync({ on: false, state: "ok", at: 0, error: note });
+  setSync(shown(st));
   await silentBell();
 }
 
@@ -116,7 +120,7 @@ async function run(): Promise<void> {
     });
     if (r.made !== state.made) {
       // Хранилище создали заново: прежние пометки «уже на сервере» неверны
-      state = { ...fresh(r.made), ...(state.drop && { drop: state.drop }) };
+      state = { ...fresh(r.made), ...(state.drop && { drop: state.drop }), ...(state.dropHint && { dropHint: state.dropHint }) };
       await forgetServer(state);
       continue;
     }
@@ -152,8 +156,56 @@ async function run(): Promise<void> {
     await setLocal("sync", state);
     await silentBell();
   }
+  if (state.dropHint) {
+    await forget(state.dropHint);
+    state = { ...state, dropHint: undefined };
+    await setLocal("sync", state);
+  }
   state = await shareRing(auth, state);
+  state = await shareHint(state);
   await shareTimes(auth, state, bells);
+}
+
+/** Удалить хранилище; уже удалено — тем лучше */
+const forget = (auth: string) => call(auth, "DELETE").catch((e) => { if (!(e instanceof Missing)) throw e; });
+
+/** Подсказка для пароля — единственная запись отдельного хранилища, которое открывает один код (crypto.ts) */
+const hintAuth = () => authToken(hintSecret(codeOf(currentSecret())));
+async function readHint(secret: string): Promise<{ text: string; rev: number }> {
+  try {
+    const { changes: [x] } = await exchange(await authToken(secret), { since: 0, push: [] });
+    return x?.blob ? { text: (await open<Shared>(await dataKey(secret), x.id, x.rev, fromBase64(x.blob))).hint?.text ?? "", rev: x.rev } : { text: "", rev: 0 };
+  } catch (e) {
+    if (e instanceof Missing) return { text: "", rev: 0 };
+    throw e;
+  }
+}
+/** Подсказка по введённому коду, без пароля. Пустая строка — её нет */
+export async function hintFor(typed: string): Promise<string> {
+  const code = readCode(typed);
+  if (!code) throw new Error(t.sync.errCode);
+  return (await readHint(hintSecret(code))).text;
+}
+/** Чтобы подсказку на сервере увидело новое устройство, она должна быть та же, что в настройках */
+async function shareHint(state: SyncState): Promise<SyncState> {
+  const text = passwordHint();
+  if (text === (state.hint ?? "")) return state;
+  if (!text) await forget(await hintAuth());
+  else {
+    const code = codeOf(currentSecret());
+    const secret = hintSecret(code);
+    const old = await readHint(secret);
+    if (old.text !== text) {
+      const rev = old.rev + 1;
+      const blob = toBase64(await seal(await dataKey(secret), SETTINGS_ID, rev, { k: "set", hint: { text, code } } satisfies Shared));
+      const r = await exchange(await authToken(secret), { since: 0, create: true, push: [{ id: SETTINGS_ID, base: old.rev, rev, at: Date.now(), blob }] });
+      // Другое устройство успело раньше: повторим при следующем обмене
+      if (!r.accepted.length) return state;
+    }
+  }
+  const next = { ...state, hint: text || undefined };
+  await setLocal("sync", next);
+  return next;
 }
 
 /** Сообщить серверу ссылку кольца и открытый ключ. Закрытый остаётся у устройств. */
@@ -194,7 +246,8 @@ export function syncNow(): Promise<void> {
       try {
         await alone(pass);
         const st = await getLocal<SyncState>("sync");
-        if (st?.on) setSync({ on: true, state: "ok", at: st.at, error: "" });
+        // Остановить её могла другая вкладка
+        setSync(shown(st));
       } catch (e) {
         if (e instanceof Missing) return;
         console.error(e);
@@ -270,12 +323,13 @@ export async function joinSync(typed: string, password = "") {
  * Новый код: всё перешифровать, отправить в новое хранилище, прежнее удалить.
  * password — задать пароль (или новый); пустой — без пароля. plain — код, заготовленный заранее для менеджера паролей
  */
-export async function changeCode(password = "", plain = newCode()) {
+export async function changeCode(password = "", plain = newCode(), hint = "") {
   await alone(async () => {
     await pass(); // сначала забираем всё, что успели другие устройства
     const next = await withPassword(plain, password);
     const r = await exchange(await authToken(next), { since: 0, push: [], create: true });
-    await switchCode(next, { ...fresh(r.made), drop: await currentAuth() });
+    await switchCode(next, { ...fresh(r.made), drop: await currentAuth(), ...(hasPassword() && { dropHint: await hintAuth() }) });
+    await setPasswordHint(password ? hint : "");
     await renewKeys();
     on();
     await pass();
@@ -296,9 +350,19 @@ export async function leaveSync() {
   await silentBell();
 }
 
+/** Синхронизация остановилась сама, и человека это устраивает: строку под шапкой убираем, объяснение в настройках остаётся */
+export async function stayAlone() {
+  await alone(async () => {
+    const st = await getLocal<SyncState>("sync");
+    if (st && !st.on) await setLocal("sync", { ...st, calm: true });
+    setSync(shown(await getLocal<SyncState>("sync")));
+  });
+}
+
 export async function removeCopy() {
   await alone(async () => {
-    await call(await currentAuth(), "DELETE").catch((e) => { if (!(e instanceof Missing)) throw e; });
+    await forget(await currentAuth());
+    if (hasPassword()) await forget(await hintAuth());
     await stop();
   });
   setSync(null);
@@ -349,14 +413,14 @@ async function live() {
 
 export async function watchSync() {
   const st = await getLocal<SyncState>("sync");
-  setSync(st ? { on: st.on, state: "ok", at: st.at, error: st.note ?? "" } : null);
+  setSync(shown(st));
   onWrite(() => { if (getSnapshot().sync?.on) soon(); });
   // Другая вкладка сменила или стёрла код — слушаем уже его
   let code = accessCode();
   subscribe(() => {
     if (accessCode() === code) return;
     code = accessCode();
-    void getLocal<SyncState>("sync").then((x) => { setSync(x ? { on: x.on, state: "ok", at: x.at, error: x.note ?? "" } : null); void live(); });
+    void getLocal<SyncState>("sync").then((x) => { setSync(shown(x)); void live(); });
   });
   addEventListener("online", () => { if (getSnapshot().sync?.on) { soon(0); void live(); } });
   document.addEventListener("visibilitychange", () => {

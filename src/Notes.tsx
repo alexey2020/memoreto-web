@@ -6,6 +6,7 @@ import { t } from "./core/lang";
 import { MAX_NOTE, type Note, type WithId } from "./core/types";
 import type { Snapshot } from "./core/store";
 import { useAway } from "./away";
+import { useEscape } from "./escape";
 import { Clamp } from "./Clamp";
 import { useGrow } from "./grow";
 import { Hint } from "./Hint";
@@ -53,6 +54,7 @@ function Row({ n, open, onOpen: turn }: { n: WithId<Note>; open: boolean; onOpen
   const onOpen = () => { setLong(0); turn(); };
   // Слишком длинный текст не сохранён: нажатие мимо его бы потеряло
   useAway(open && !long ? onOpen : null);
+  useEscape(open && !long ? onOpen : null);
   return (
     <li className={open ? "task open" : "task"}>
       <div className="row">

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { clearShown, disable } from "./core/bell";
 import { t } from "./core/lang";
-import { eraseAll, lock, setNotice, unlock } from "./core/store";
+import { eraseAll, lock, lockedHint, setNotice, unlock } from "./core/store";
 
 /** Замок в верхней строке: виден, когда задан пароль. Страница открывается заново, чтобы в памяти ничего не осталось */
 export function LockButton() {
@@ -27,6 +27,8 @@ export function Locked() {
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
   const [ask, setAsk] = useState(false);
+  const [hint, setHint] = useState("");
+  useEffect(() => { void lockedHint().then(setHint, () => {}); }, []);
   const run = async (fn: () => Promise<boolean>) => {
     setBusy(true);
     setWhy("");
@@ -54,6 +56,7 @@ export function Locked() {
       </form>
       <details>
         <summary>{t.lock.forgot}</summary>
+        {hint && !ask && <p><b>{t.lock.hint(hint)}</b></p>}
         <p>{ask ? t.lock.eraseText : t.lock.forgotText}</p>
         {ask ? (
           <div className="chips">

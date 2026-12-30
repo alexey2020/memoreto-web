@@ -29,6 +29,8 @@ export interface Task {
   goal?: string;
   /** Повторяющееся дело: отдельный раз перенесли на другой день. Номер раза → "YYYY-MM-DD" */
   moved?: Record<string, string>;
+  /** В работе: номер раза → когда начали. Действует в тот же день (working в day.ts) */
+  started?: Record<string, number>;
 }
 /** Цель на год (goals.ts) */
 export interface Goal {
@@ -59,7 +61,7 @@ export const MAX_NOTE = 50_000;
 /** Покупка. Раздела больше нет, записи храним (shopnote.ts). moved — уже сложена в заметку */
 export interface ShopItem { k: "shop"; title: string; bought: boolean; created: number; moved?: boolean }
 /** Общие настройки всех устройств; запись одна, с номером SETTINGS_ID */
-export interface Shared { k: "set"; morning?: number; praise?: PraiseMode; neuro?: Neuro[]; /** Анонимная статистика; нет значения — включена */ stats?: boolean; /** Как человек назвал этот Memoreto: «Личное», «Работа» */ place?: string; /** Часовой пояс, общий для всех устройств: Europe/Luxembourg */ zone?: string; /** Показывать фазы Луны, равноденствия и солнцестояния; нет значения — нет */ moon?: boolean; /** Место для рассвета и заката, округлённое примерно до 10 км; нет — рассвет и закат выключены */ spot?: { lat: number; lon: number }; /** Авторазбор фраз в поле нового дела: «завтра в 10 врач»; нет значения — выключен, всё вписанное — название */ autoParse?: boolean; /** Порядок блоков дня: встроенные имена и номера своих (blocks.ts) */ order?: string[]; /** Не показывать цели на экране дня */ hideGoals?: boolean; /** Делам, записанным до переноса по умолчанию, он уже включён (carry.ts) */ carried?: boolean }
+export interface Shared { k: "set"; morning?: number; praise?: PraiseMode; neuro?: Neuro[]; /** Выключатель анонимной статистики. Её убрали 30.12.2026, в данных прежних версий он остался: ничего не делает */ stats?: boolean; /** Как человек назвал этот Memoreto: «Личное», «Работа» */ place?: string; /** Часовой пояс, общий для всех устройств: Europe/Luxembourg */ zone?: string; /** Показывать фазы Луны, равноденствия и солнцестояния; нет значения — нет */ moon?: boolean; /** Место для рассвета и заката, округлённое примерно до 10 км; нет — рассвет и закат выключены */ spot?: { lat: number; lon: number }; /** Авторазбор фраз в поле нового дела: «завтра в 10 врач»; нет значения — выключен, всё вписанное — название */ autoParse?: boolean; /** Порядок блоков дня: встроенные имена и номера своих (blocks.ts) */ order?: string[]; /** Порядок категорий: их номера; каких здесь нет, те в конце */ catOrder?: string[]; /** Не показывать цели на экране дня */ hideGoals?: boolean; /** Подсказка для пароля и код, к паролю которого она написана: код сменили — она уже не о том пароле */ hint?: { text: string; code: string }; /** Делам, записанным до переноса по умолчанию, он уже включён (carry.ts) */ carried?: boolean }
 /** Нейропохвала и нейроразбор убраны 18.12.2026. Настройки остались в данных прежних версий: читаем, но ничего не делаем */
 export type Neuro = "praise" | "parse";
 export type PraiseMode = "off" | "sometimes" | "always";

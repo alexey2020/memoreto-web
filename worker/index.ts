@@ -1,6 +1,6 @@
 /**
- * Сервер не отдаёт страницу без защиты, хранит зашифрованные записи (space.ts), будит устройства
- * по их просьбе (bell.ts) и считает, сколько их за день (visits.ts).
+ * Сервер не отдаёт страницу без защиты, хранит зашифрованные записи (space.ts) и будит устройства по их просьбе (bell.ts).
+ * Посещений и действий не считает.
  * Содержимого дел он не получает. Исключения — фразы с кольца (ring.ts) и то, что человек сам написал автору (feedback.ts).
  */
 import { Bell, type BellEnv } from "./bell";
@@ -8,13 +8,11 @@ import { deliver, LETTERS, MAX_BODY, readLetter, type FeedbackEnv } from "./feed
 import { Ration } from "./ration";
 import { acceptRing, Link, sha } from "./ring";
 import { Space, type Objects } from "./space";
-import { Visits } from "./visits";
 import { publicKey } from "./push";
 
 export interface Env extends BellEnv, FeedbackEnv {
   ASSETS: { fetch(req: Request): Promise<Response> };
   BELL: Objects;
-  VISITS: Objects;
   SPACE: Objects;
   LINK: Objects;
   RATION: Objects;
@@ -32,8 +30,6 @@ export const secureUrl = (address: string): string | null => {
 };
 
 interface Limiter { limit(o: { key: string }): Promise<{ success: boolean }> }
-
-export const visits = (env: Env) => env.VISITS.get(env.VISITS.idFromName("all"));
 
 const tooMany = async (limiter: Limiter | undefined, req: Request) => !!limiter && !(await limiter.limit({ key: req.headers.get("CF-Connecting-IP") ?? "-" })).success;
 
@@ -92,11 +88,6 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (url.pathname === "/api/bell/key" && req.method === "GET") return Response.json({ key: publicKey(env.VAPID_KEY) });
   if (/^\/api\/sync(\/times|\/live|\/ring)?$/.test(url.pathname)) return sync(req, env, url);
   if (url.pathname === "/api/feedback" && req.method === "POST") return feedback(req, env, url);
-  if ((url.pathname === "/api/visit" || url.pathname === "/api/used") && req.method === "POST") {
-    if (req.headers.get("Origin") !== url.origin) return new Response(null, { status: 403 });
-    if (Number(req.headers.get("Content-Length") ?? 0) > 100) return new Response(null, { status: 413 });
-    return visits(env).fetch(req);
-  }
   if (url.pathname !== "/api/bell" || !["PUT", "POST", "DELETE"].includes(req.method)) return new Response(null, { status: 404 });
   // Чужой сайт не может слать запросы от имени страницы
   if (req.headers.get("Origin") !== url.origin) return new Response(null, { status: 403 });
@@ -106,7 +97,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   return env.BELL.get(env.BELL.idFromName(token)).fetch(req);
 }
 
-export { Bell, Link, Ration, Space, Visits };
+export { Bell, Link, Ration, Space };
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const to = secureUrl(req.url);

@@ -6,7 +6,6 @@ import { watch } from "./core/bell";
 import { watchShop } from "./core/shopnote";
 import { watchSync } from "./core/sync";
 import { t } from "./core/lang";
-import { watchUsage } from "./core/usage";
 import { checkLock, getSnapshot, keepStorage, start, subscribe, watchLock } from "./core/store";
 import { finishLeft } from "./closing";
 import { Backlog } from "./Backlog";
@@ -16,6 +15,7 @@ import { Locked } from "./Lock";
 import { Notes } from "./Notes";
 import { Place } from "./Place";
 import { Settings } from "./Settings";
+import { Stopped } from "./SyncStart";
 import { SyncIcon } from "./SyncIcon";
 import { watchUpdates } from "./update";
 import "./styles.css";
@@ -76,6 +76,7 @@ function App() {
     <>
       <main>
         <Place s={s} screen={tab === "settings" ? undefined : tab} />
+        {s.sync?.lost && <Stopped />}
         {s.error && <p className="error" role="alert">{s.error}</p>}
         {tab === "day" && <Day key={go.n} s={s} now={now} go={go.to} onGone={() => { setGo((g) => ({ ...g, to: null })); history.replaceState(null, "", "#day"); }} />}
         {tab === "goals" && <Goals s={s} now={now} />}
@@ -109,7 +110,6 @@ watchLock(() => location.reload());
 document.addEventListener("visibilitychange", () => { if (!document.hidden) void checkLock(); });
 addEventListener("pageshow", (e) => { if ((e as PageTransitionEvent).persisted) void checkLock(); });
 void start().then(() => { void checkLock(); if (getSnapshot().status !== "ready") return;
-  watchUsage();
   finishLeft();
   keepStorage();
   return watch().then(watchSync).then(watchShop);

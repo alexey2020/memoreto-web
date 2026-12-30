@@ -1,10 +1,18 @@
 import { useState } from "react";
+import { ClockInput } from "./ClockInput";
 import { disable, enable, probe, Refused, setMorning, support } from "./core/bell";
 import { t } from "./core/lang";
 import { fmtMinutes, parseTime } from "./core/schedule";
 import { accessCode, type Snapshot } from "./core/store";
 import { createCode } from "./core/sync";
 import { Copy } from "./Sync";
+import { useDraft } from "./useDraft";
+
+function Morning({ value }: { value: string }) {
+  // Без времени утреннего уведомления не бывает: пустое поле возвращает прежнее
+  const [v, setV, flush] = useDraft(value, (x) => { const m = parseTime(x); if (m === null) setV(value); else void setMorning(m); });
+  return <ClockInput value={v} onChange={setV} onBlur={flush} />;
+}
 
 export function BellSection({ s }: { s: Snapshot }) {
   const [busy, setBusy] = useState(false);
@@ -31,10 +39,7 @@ export function BellSection({ s }: { s: Snapshot }) {
         <>
           <p className="hint">{t.bell.on}</p>
           <label className="setting">{t.bell.morning}
-            <input type="time" key={s.morning ?? s.bell.morning} defaultValue={fmtMinutes(s.morning ?? s.bell.morning)} onBlur={(e) => {
-              const m = parseTime(e.target.value);
-              if (m !== null && m !== (s.morning ?? s.bell!.morning)) void setMorning(m);
-            }} />
+            <Morning key={s.morning ?? s.bell.morning} value={fmtMinutes(s.morning ?? s.bell.morning)} />
           </label>
           {s.bell.error && <p className="error" role="alert">{t.bell.stale(s.bell.error)}</p>}
           <div className="chips">

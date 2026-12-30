@@ -9,6 +9,7 @@ import { t } from "./core/lang";
 import { dayParts, fmtDay, fmtMinutes, parseDate, weekStart } from "./core/schedule";
 import { dateText } from "./core/words";
 import { skyOf } from "./core/sky";
+import { useTip } from "./tip";
 import { sunOf, sunTime, type Sun } from "./core/sun";
 import { getSnapshot, type Snapshot } from "./core/store";
 import { useDrag, type Across } from "./drag";
@@ -27,12 +28,24 @@ function shiftFor(go: Target, s: Snapshot, today: number): number {
   return !has(today) && day !== null && has(day) ? day - today : 0;
 }
 
-const SunLine = ({ sun }: { sun: Sun }) => (
-  <span role="img" aria-label={typeof sun === "string" ? t.sun[sun] : t.sun.both(sunTime(sun.rise), sunTime(sun.set))}>
-    <SunSign />
-    {typeof sun === "string" ? t.sun[sun] : `${sunTime(sun.rise)}–${sunTime(sun.set)}`}
-  </span>
-);
+function SunLine({ sun }: { sun: Sun }) {
+  const label = typeof sun === "string" ? t.sun[sun] : t.sun.both(sunTime(sun.rise), sunTime(sun.set));
+  // «Полярный день» и так написан словами
+  const tip = useTip(typeof sun === "string" ? undefined : label, true);
+  return (
+    <span role="img" aria-label={label} {...tip.on}>
+      <SunSign />
+      {typeof sun === "string" ? label : `${sunTime(sun.rise)}–${sunTime(sun.set)}`}
+      {tip.shown}
+    </span>
+  );
+}
+
+/** Сколько займут дела и во сколько закончатся */
+function TotalLine({ total, ends, some }: { total: string; ends: boolean; some: boolean }) {
+  const tip = useTip(`${ends ? t.estimate.totalEnd : t.estimate.total}${some ? `. ${t.estimate.some}` : ""}`, true);
+  return <span {...tip.on}>⏱ {total}{tip.shown}</span>;
+}
 
 /** Две колонки: слева день, справа неделя. Перетаскивать дела между ними на узком экране некуда */
 const WIDE = matchMedia("(min-width: 900px)");
@@ -150,7 +163,7 @@ export function Day({ s, now, go: target, onGone }: { s: Snapshot; now: ReturnTy
   const turn = (by: number) => (month === null ? go(shift + by) : setMonth(monthOf(month, by)));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && month !== null && !typing(e.target)) return setMonth(null);
+      if (e.key === "Escape" && month !== null && !e.defaultPrevented && !typing(e.target)) { e.preventDefault(); return setMonth(null); }
       const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
       if (!by || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || typing(e.target) || document.querySelector(".sorting")) return;
       e.preventDefault();
@@ -172,7 +185,7 @@ export function Day({ s, now, go: target, onGone }: { s: Snapshot; now: ReturnTy
     const full = lines.length > 0 || (lines === events && sky.length > 0);
     if (!full && !target) return null;
     return (
-      <section key={target ?? name} data-target={target} className={full || shownEmpty ? undefined : "hollow"} onKeyDown={open ? (e) => { if (e.key === "Escape" && e.target instanceof HTMLElement && e.target.closest(".add")) setAdding(null); } : undefined}>
+      <section key={target ?? name} data-target={target} className={full || shownEmpty ? undefined : "hollow"} onKeyDown={open ? (e) => { if (e.key === "Escape" && e.target instanceof HTMLElement && e.target.closest(".add")) { e.preventDefault(); setAdding(null); } } : undefined}>
         {mine ? <h2 className="own">{name}<button aria-label={open ? t.day.closeAdd : t.day.addTo(name)} aria-expanded={open} className={open ? "shut" : undefined} onClick={() => setAdding(open ? null : target!)}>+</button></h2> : <h2>{name}</h2>}
         {open && <AddBar s={s} now={now} day={day} block={target} onAdded={(ids) => {
           // Дело уже видно в списке — поле больше не нужно. Срок из текста увёл его на другой день — остаётся строка «Добавлено» с этим сроком
@@ -212,11 +225,11 @@ export function Day({ s, now, go: target, onGone }: { s: Snapshot; now: ReturnTy
       <header className="days">
         <button className={month === null && shift === 0 ? "chip on today" : "chip today"} aria-pressed={month === null && shift === 0} onClick={() => go(0)}>{t.choice.today}</button>
         <button className="arrow" aria-label={month === null ? t.day.prev : t.day.prevMonth} onClick={() => turn(-1)}>‹</button>
-        <button className="day" onClick={() => setMonth(month === null ? monthOf(day) : null)} aria-expanded={month !== null} title={month === null ? t.day.calendar : t.day.fold}>
+        <button className="day" onClick={() => setMonth(month === null ? monthOf(day) : null)} aria-expanded={month !== null}>
           <h1 style={fit(head)}>{head}</h1>
           <span className="hint" style={fit(under)}>{under}</span>
           {/* Строка стоит и пустой: иначе от дня к дню всё под шапкой прыгало бы */}
-          <span className="hint sums">{month === null && total && <span>⏱ {total}</span>}{month === null && s.spot && <SunLine sun={sunOf(day, s.spot, TZ)} />}</span>
+          <span className="hint sums">{month === null && total && <TotalLine total={total} ends={end !== undefined} some={ahead.some((l) => l.task.est === null)} />}{month === null && s.spot && <SunLine sun={sunOf(day, s.spot, TZ)} />}</span>
         </button>
         <button className="arrow" aria-label={month === null ? t.day.next : t.day.nextMonth} onClick={() => turn(1)}>›</button>
         <button className={month === null ? "cal" : "cal on"} aria-expanded={month !== null} aria-label={month === null ? t.day.calendar : t.day.fold} title={month === null ? t.day.calendar : t.day.fold} onClick={() => setMonth(month === null ? monthOf(day) : null)}>

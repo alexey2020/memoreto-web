@@ -155,7 +155,7 @@ export function useDrag(ids: string[], move?: (id: string, to: number) => void, 
     on("pointermove", (m) => { if (m.pointerId === pointer) { x = m.clientX; y = m.clientY; draw(); } });
     on("pointerup", (m) => { if (m.pointerId === pointer) end(true); });
     on("pointercancel", (m) => { if (m.pointerId === pointer) end(false); });
-    on("keydown", (k) => { if (k.key === "Escape") end(false); });
+    on("keydown", (k) => { if (k.key === "Escape") { k.preventDefault(); end(false); } });
     on("blur", () => end(false));
     on("contextmenu", (m) => m.preventDefault());
     held.current = true;

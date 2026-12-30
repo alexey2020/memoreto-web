@@ -23,7 +23,7 @@ it("прежняя настройка: отметка молчит, назван
 
 it("страница прежней версии получает отказ, а не ответ", async () => {
   const SITE = "https://my.memoreto.me";
-  for (const path of ["praise", "parse"]) {
+  for (const path of ["praise", "parse", "visit", "used"]) {
     const res = await worker.fetch(new Request(`${SITE}/api/${path}`, { method: "POST", headers: { Origin: SITE }, body: "{}" }), {} as never);
     expect(res.status).toBe(404);
   }

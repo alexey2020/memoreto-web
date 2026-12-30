@@ -1,7 +1,7 @@
 /** Хранилище: в IndexedDB лежит только шифротекст, расшифрованное живёт в памяти открытой страницы. */
 import { detect, lang, t, useLang, type Lang } from "./lang";
 import { blockOrder } from "./blocks";
-import { byPlace } from "./order";
+import { byPlace, inOrder } from "./order";
 import { authToken, codeOf, dataKey, formatCode, fromBase64, newCode, newId, open, seal, toBase64, withPassword } from "./crypto";
 import { snoozeKey } from "./wake";
 import { merge, same } from "./merge";
@@ -51,7 +51,7 @@ export interface Snapshot {
   /** Включены ли уведомления на этом устройстве */
   bell: { morning: number; error: string } | null;
   /** Синхронизация: null — не включали */
-  sync: { on: boolean; state: "ok" | "offline" | "error"; at: number; error: string } | null;
+  sync: { on: boolean; state: "ok" | "offline" | "error"; at: number; error: string; /** Остановилась сама, и человек ещё не решил, что с этим делать */ lost?: boolean } | null;
   /** Идёт обмен, и есть что передавать. left — сколько записей осталось отправить, 0 — только получаем */
   moving: { left: number } | null;
   /** Утреннее время, общее для устройств; null — ещё не меняли */
@@ -62,8 +62,6 @@ export interface Snapshot {
   hints: Screen[];
   /** Код только что создан при знакомстве, и человек ещё не подтвердил, что сохранил его */
   saveCode: boolean;
-  /** Анонимная статистика (usage.ts) */
-  stats: boolean;
   /** Показывать фазы Луны, равноденствия и солнцестояния, общая настройка */
   moon: boolean;
   /** Разбирать ли сроки в поле нового дела */
@@ -99,7 +97,7 @@ let saveCode = false;
 /** Место прежних версий: лежало только на этом устройстве. При запуске переезжает в общие настройки */
 let legacySpot: Spot | null = null;
 let queue: Promise<unknown> = Promise.resolve();
-let snap: Snapshot = { status: "loading", error: "", tasks: [], cats: [], blocks: [], order: blockOrder(undefined, []), hideGoals: false, carried: false, shop: [], goals: [], notes: [], marks: new Map(), snoozes: new Map(), bell: null, sync: null, moving: null, morning: null, zone: null, stats: true, moon: false, autoParse: false, hints: [], saveCode: false, place: "", spot: null, ring: null, ringTested: 0, version: 0, notice: null };
+let snap: Snapshot = { status: "loading", error: "", tasks: [], cats: [], blocks: [], order: blockOrder(undefined, []), hideGoals: false, carried: false, shop: [], goals: [], notes: [], marks: new Map(), snoozes: new Map(), bell: null, sync: null, moving: null, morning: null, zone: null, moon: false, autoParse: false, hints: [], saveCode: false, place: "", spot: null, ring: null, ringTested: 0, version: 0, notice: null };
 const listeners = new Set<() => void>();
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("memoreto");
 
@@ -117,10 +115,10 @@ function emit(patch: Partial<Snapshot> = {}) {
   const snoozes: Snapshot["snoozes"] = new Map();
   let morning: number | null = null;
   let zone: string | null = null;
-  let stats = true;
   let moon = false;
   let autoParse = false;
   let order: unknown;
+  let catOrder: unknown;
   let hideGoals = false;
   let carried = false;
   let spot: Spot | null = null;
@@ -133,7 +131,7 @@ function emit(patch: Partial<Snapshot> = {}) {
     else if (data.k === "shop") shop.push({ ...data, id });
     else if (data.k === "goal") goals.push({ ...data, id });
     else if (data.k === "note") notes.push({ ...data, id });
-    else if (data.k === "set") (morning = data.morning ?? null), (stats = data.stats ?? true), (moon = data.moon ?? false), (autoParse = data.autoParse ?? false), (order = data.order), (hideGoals = data.hideGoals ?? false), (carried = data.carried ?? false), (spot = validSpot(data.spot)), (place = data.place ?? ""), (zone = data.zone && knownZone(data.zone) ? data.zone : null);
+    else if (data.k === "set") (morning = data.morning ?? null), (moon = data.moon ?? false), (autoParse = data.autoParse ?? false), (order = data.order), (catOrder = data.catOrder), (hideGoals = data.hideGoals ?? false), (carried = data.carried ?? false), (spot = validSpot(data.spot)), (place = data.place ?? ""), (zone = data.zone && knownZone(data.zone) ? data.zone : null);
     else if (data.k === "ring") ring = data;
     else if (data.k === "snooze") {
       // С двух устройств может прийти по записи об одном и том же: показываем одну, снимаем все (copies)
@@ -146,7 +144,7 @@ function emit(patch: Partial<Snapshot> = {}) {
     }
   }
   const byAge = (a: { created: number; id: string }, b: { created: number; id: string }) => a.created - b.created || a.id.localeCompare(b.id);
-  snap = { ...snap, tasks: tasks.sort(byPlace), cats: cats.sort(byAge), blocks: blocks.sort(byAge), order: blockOrder(order, blocks), hideGoals, carried, shop: shop.sort(byAge), goals: goals.sort(byPlace), notes: notes.sort((a, b) => byAge(b, a)), marks, snoozes, morning, zone, stats, moon, autoParse, hints, saveCode, place, spot, ring, version, ...patch };
+  snap = { ...snap, tasks: tasks.sort(byPlace), cats: inOrder(catOrder, cats.sort(byAge)), blocks: blocks.sort(byAge), order: blockOrder(order, blocks), hideGoals, carried, shop: shop.sort(byAge), goals: goals.sort(byPlace), notes: notes.sort((a, b) => byAge(b, a)), marks, snoozes, morning, zone, moon, autoParse, hints, saveCode, place, spot, ring, version, ...patch };
   TZ = zone ?? DEVICE_TZ;
   listeners.forEach((fn) => fn());
 }
@@ -249,6 +247,7 @@ export async function start() {
   if (isLocked(code)) return;
   await moveLegacySpot().catch(console.error);
   await moveCatBlocks().catch(console.error);
+  await forgetUsage().catch(console.error);
 }
 
 /** Блокировку включили или сняли в другой вкладке. Странице проще всего открыться заново: в памяти ничего не останется */
@@ -299,6 +298,8 @@ export async function lock(): Promise<void> {
       if (same) {
         meta.put(lockedForm(code), "code");
         meta.put(probe, "lock");
+        // Показать её нужно до ввода пароля, поэтому, пока заблокировано, она лежит открыто
+        meta.put(passwordHint(), "hint");
       }
       await finished;
       if (same || isLocked(saved)) break;
@@ -327,6 +328,7 @@ export async function unlock(password: string): Promise<boolean> {
   if ((await result(meta.get("code"))) === saved) {
     meta.put(secret, "code");
     meta.delete("lock");
+    meta.delete("hint");
   }
   await finished;
   channel?.postMessage(0);
@@ -449,8 +451,14 @@ export interface SyncState {
   tested?: number;
   /** Пропуск прежнего хранилища: код сменили, его осталось удалить */
   drop?: string;
+  /** Подсказка для пароля, которая сейчас на сервере */
+  hint?: string;
+  /** Пропуск к подсказке прежнего кода: её тоже осталось удалить */
+  dropHint?: string;
   /** Почему синхронизация остановилась сама */
   note?: string;
+  /** Человек решил оставить это устройство без синхронизации: больше не напоминаем */
+  calm?: boolean;
 }
 export interface Outgoing { id: string; base: number; rev: number; at: number; blob: string }
 export interface Incoming { id: string; rev: number; at: number; blob?: string }
@@ -645,6 +653,11 @@ async function moveCatBlocks() {
   ]);
 }
 
+/** Анонимной статистики больше нет: стираем и то, что устройство помнило для неё — когда заходили и чем пользовались */
+async function forgetUsage() {
+  for (const name of ["visit", "used"]) if ((await getLocal(name)) !== undefined) await setLocal(name, undefined);
+}
+
 async function moveLegacySpot() {
   const old = legacySpot;
   if (!old) return;
@@ -673,14 +686,23 @@ export const accessCode = () => formatCode(codeOf(code));
 /** Код вместе с частью от пароля: по нему узнаём, к тому ли подключаемся */
 export const currentSecret = () => code;
 export const hasPassword = () => code.includes(".") && !isLocked(code);
+/** Подсказка для нынешнего пароля; нет её или пароля — пустая строка */
+export function passwordHint(): string {
+  const set = entries.get(SETTINGS_ID);
+  const hint = set?.k === "set" ? set.hint : undefined;
+  return hasPassword() && hint?.code === codeOf(code) ? String(hint.text) : "";
+}
+export const setPasswordHint = (text: string) => saveShared({ hint: text ? { text, code: codeOf(code) } : undefined });
+/** Подсказка на экране блокировки */
+export const lockedHint = async () => (await getLocal<string>("hint")) ?? "";
 export const lockedNow = async () => isLocked(await getLocal<string>("code"));
 
 /** Резервная копия: страница, которую прочитает любой. Без кода синхронизации, секретов кольца и следов удалённого. */
 export async function makeBackup(): Promise<string> {
   await queue;
   const at = await rowsOf();
-  // Файл не зашифрован: места в нём нет, его всегда можно узнать снова
-  const records = [...entries].filter(([, d]) => d.k !== "gone" && d.k !== "ring").map(([id, data]) => ({ id, at: at.get(id)?.at ?? Date.now(), data: data.k === "set" ? { ...data, spot: undefined } : data }));
+  // Файл не зашифрован: места в нём нет, его всегда можно узнать снова; подсказки для пароля нет, при ней лежит код
+  const records = [...entries].filter(([, d]) => d.k !== "gone" && d.k !== "ring").map(([id, data]) => ({ id, at: at.get(id)?.at ?? Date.now(), data: data.k === "set" ? { ...data, spot: undefined, hint: undefined } : data }));
   const copy: OpenCopy = { app: "memoreto", open: 1, made: new Date().toISOString(), names: kindNames(), records };
   return openCopyPage(snap, copy, TZ);
 }
@@ -702,7 +724,8 @@ export async function restoreBackup(copy: Checked): Promise<number> {
   const next = newCode();
   const nextKey = await dataKey(next);
   // В копии места нет: нынешнее остаётся
-  const records = copy.records.map((r) => (r.id === SETTINGS_ID && r.data.k === "set" && snap.spot && !r.data.spot ? { ...r, data: { ...r.data, spot: snap.spot } } : r));
+  // Код новый и без пароля: подсказка, если её положила в копию прежняя версия, не нужна
+  const records = copy.records.map((r) => (r.id === SETTINGS_ID && r.data.k === "set" ? { ...r, data: { ...r.data, hint: undefined, spot: r.data.spot ?? snap.spot ?? undefined } } : r));
   if (snap.spot && !records.some((r) => r.id === SETTINGS_ID)) records.push({ id: SETTINGS_ID, at: Date.now(), data: { k: "set", spot: snap.spot } });
   return replaceAll(next, await Promise.all(records.map(async ({ id, at, data }) => ({ id, rev: 1, at, blob: await seal(nextKey, id, 1, data) }))));
 }

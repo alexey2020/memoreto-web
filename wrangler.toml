@@ -1,4 +1,4 @@
-# Отдельный проект: с ботом (reminder-bot) не связан ни кодом, ни базой. Бот лишь читает отсюда суммы посещений (Stats).
+# Отдельный проект: с ботом (reminder-bot) не связан ни кодом, ни базой.
 # Сервер хранит адреса доставки и моменты, когда будить (worker/bell.ts), а при включённой синхронизации — зашифрованные записи (worker/space.ts).
 name = "memoreto-web"
 main = "worker/main.ts"
@@ -22,10 +22,6 @@ not_found_handling = "none"
 [[durable_objects.bindings]]
 name = "BELL"
 class_name = "Bell"
-
-[[durable_objects.bindings]]
-name = "VISITS"
-class_name = "Visits"
 
 [[migrations]]
 tag = "v1"
@@ -60,6 +56,11 @@ class_name = "Ration"
 tag = "v5"
 new_sqlite_classes = ["Ration"]
 
+# Анонимной статистики больше нет: вместе с классом стираются и накопленные суммы
+[[migrations]]
+tag = "v6"
+deleted_classes = ["Visits"]
+
 # Защита от перебора и замусоривания, по адресу
 [[ratelimits]]
 name = "SYNC_RATE"
@@ -86,10 +87,6 @@ enabled = false
 [[env.test.durable_objects.bindings]]
 name = "BELL"
 class_name = "Bell"
-
-[[env.test.durable_objects.bindings]]
-name = "VISITS"
-class_name = "Visits"
 
 [[env.test.durable_objects.bindings]]
 name = "SPACE"

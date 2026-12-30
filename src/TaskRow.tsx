@@ -1,12 +1,14 @@
 import { Clamp } from "./Clamp";
+import { ClockInput } from "./ClockInput";
 import { useClosing } from "./closing";
 import { useGrow } from "./grow";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { clock, snooze, unsnooze, editTask, moveSlot, onDay, removeNext, removeOne, removeTask, saveCategory, schedule, setEvent, setRepeat, slotText, toggle, whenText, newId, type nowParts, type Repeat } from "./core/actions";
+import { begin, clock, snooze, unbegin, unsnooze, editTask, moveSlot, onDay, removeNext, removeOne, removeTask, saveCategory, schedule, setEvent, setRepeat, slotText, toggle, whenText, newId, TZ, type nowParts, type Repeat } from "./core/actions";
 import { pastText, useAway } from "./away";
+import { useEscape } from "./escape";
 import { COLORS } from "./core/colors";
-import { isEvent, signs, span, type Line } from "./core/day";
+import { isEvent, signs, span, working, type Line } from "./core/day";
 import { fmtEstimate, nextEstimate } from "./core/estimate";
 import { inFocus } from "./core/goals";
 import { t } from "./core/lang";
@@ -20,6 +22,7 @@ import type { Grip } from "./drag";
 import { NoteField } from "./NoteField";
 import { useRemove } from "./remove";
 import { useTip } from "./tip";
+import { useDraft } from "./useDraft";
 
 type Now = ReturnType<typeof nowParts>;
 
@@ -43,15 +46,19 @@ export function TaskRow({ line, when, s, now, open: opened, grip, inWait, onOpen
   const open = opened && !closing;
   // Шаг сворачивается вместе со своей целью
   useAway(open && when === undefined ? onOpen : null);
+  useEscape(open ? onOpen : null);
   const done = line.done || closing;
+  const work = done ? undefined : working(task, line.slot, Date.now(), TZ);
+  // Первое нажатие — начали, второе — сделали. «Жду» начинать нечего: сразу сделано
+  const press = () => (line.done ? void toggle(line) : closing || work || task.est === 0 ? close() : void begin(line));
   const { again, onward, stays } = signs(task.rule, done || event, now.day);
   const goal = !event && when === undefined && s.goals.find((g) => g.id === task.goal)?.title;
-  const extra = event ? "" : [when, task.est ? fmtEstimate(task.est) : task.est === 0 && !inWait ? t.card.wait : "", late(line, now.day), waiting && t.card.snoozed(clock(waiting))].filter(Boolean).join(" · ");
+  const extra = event ? "" : [when, work ? "" : task.est ? fmtEstimate(task.est) : task.est === 0 && !inWait ? t.card.wait : "", late(line, now.day), waiting && t.card.snoozed(clock(waiting))].filter(Boolean).join(" · ");
   return (
     <li ref={row} className={`task${task.est === 0 && !event ? " wait" : ""}${done ? " done" : ""}${closing ? " closing" : ""}${open ? " open" : ""}`}>
       <div className="row">
-        {event ? <span className="check"><i className="dot" style={color ? { background: color } : undefined} /></span> : <button className="check" role="checkbox" aria-checked={done} aria-label={t.card.done(task.title)} onClick={() => (line.done ? void toggle(line) : close())}>
-          <span style={color ? { borderColor: color } : undefined}>{done ? "✓" : ""}</span>
+        {event ? <span className="check"><i className="dot" style={color ? { background: color } : undefined} /></span> : <button className="check" role="checkbox" aria-checked={work ? "mixed" : done} aria-label={done || work || task.est === 0 ? t.card.done(task.title) : t.card.begin(task.title)} onClick={press}>
+          <span style={color ? { borderColor: color } : undefined}>{done ? "✓" : work && <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0a6 6 0 0 1 0 12z" style={color ? { fill: color } : undefined} /></svg>}</span>
         </button>}
         {open ? (
           <>
@@ -65,7 +72,7 @@ export function TaskRow({ line, when, s, now, open: opened, grip, inWait, onOpen
           <>
             <button className={grip ? "title pull" : "title"} aria-expanded={false} onClick={onOpen} {...grip?.row}>
               {line.min !== null && when === undefined && <time>{span(task, line.min)}</time>}
-              <span>{task.star && <Star label={t.card.star} />}{task.title}{again && <Again label={t.card.again} />}{onward && <Onward label={t.card.onward} />}{stays && <Stays label={t.card.stays} />}{extra && <small> · {extra}</small>}{goal && <small className="to">{t.card.goalIs(goal)}</small>}{task.note && <Clamp className="peek" text={task.note.trimEnd()} />}</span>
+              <span>{task.star && <Star label={t.card.star} />}{task.title}{again && <Again label={t.card.again} />}{onward && <Onward label={t.card.onward} />}{stays && <Stays label={t.card.stays} />}{work && <small className="work"> · {work.until ? t.estimate.until(clock(work.until)) : t.card.inWork}</small>}{extra && <small> · {extra}</small>}{goal && <small className="to">{t.card.goalIs(goal)}</small>}{task.note && <Clamp className="peek" text={task.note.trimEnd()} />}</span>
             </button>
             {grip && <GripButton grip={grip} label={t.card.move(task.title)} />}
           </>
@@ -145,12 +152,15 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
   const r = task.rule;
   const once = r.type === "once";
   const event = isEvent(task);
+  const work = line.done ? undefined : working(task, line.slot, Date.now(), TZ);
   const [newCat, setNewCat] = useState<string | null>(null);
   /** У повторяющегося дела спрашиваем, какие разы удалить */
   const [asking, setAsking] = useState(false);
   const which = useRef<HTMLDivElement>(null);
   // Вопрос открылся — сразу на первую кнопку: Enter её нажмёт
   useEffect(() => { if (asking) intoView(which.current?.querySelector("button") ?? null); }, [asking]);
+  // Сначала Escape убирает вопрос или поле новой категории, потом сворачивает карточку
+  useEscape(asking ? () => setAsking(false) : newCat !== null ? () => setNewCat(null) : null);
   const sure = useRemove(() => void removeTask(task));
   /** У повторяющегося сам вопрос, какие разы удалить, — уже подтверждение */
   const remove = (repeat = false) => (once ? sure.press(repeat) : setAsking(true));
@@ -222,6 +232,12 @@ function Card({ line, waiting, s, now, onFold }: { line: Line; waiting?: number;
 
   return (
     <div className="card">
+      {work && (
+        <div className="chips" role="group" aria-label={t.card.working}>
+          <span className="label">{t.card.working}</span>
+          <Chip on aria-label={t.card.unbegin} onClick={() => void unbegin(line)}>{work.until ? t.card.until(clock(work.until)) : t.card.from(clock(work.at))}</Chip>
+        </div>
+      )}
       {/* У дела без времени откладывать нечего; отложенное раньше можно отменить */}
       {s.bell && !event && !line.done && (line.min !== null || waiting !== undefined) && !r.week && !r.backlog && (parseDate(line.slot.slice(0, 10)) ?? parseDate(r.date) ?? now.day) <= now.day && (
         <div className="chips" role="group" aria-label={t.card.snooze}>
@@ -408,25 +424,13 @@ function When({ line, est, now, move, uncarry, onPick, past, setKind }: { line: 
   );
 }
 
-/** Сохраняет, когда ввод закончен: пока крутят колесо времени, дело не прыгает по списку */
-function useDraft<T>(value: T, commit: (v: T) => void) {
-  const [draft, setDraft] = useState(value);
-  const last = useRef({ draft, value, commit });
-  last.current = { draft, value, commit };
-  const flush = () => { const l = last.current; if (l.draft !== l.value) { l.value = l.draft; l.commit(l.draft); } };
-  useEffect(() => () => flush(), []);
-  return [draft, setDraft, flush] as const;
-}
-
 function TimeInput({ value, adding, label = t.card.time, onDone }: { value: string; adding?: boolean; label?: string; onDone: (v: string) => void }) {
   const [v, setV, flush] = useDraft(value, onDone);
   const [shown, setShown] = useState(!adding);
   if (!shown) return <button type="button" className="chip" aria-label={t.card.moreTime} onClick={() => setShown(true)}>{t.card.addTime}</button>;
   return (
-    <span className={v ? "time" : "time unset"}>
-      {/* Пустое поле времени на айфоне не показывает ничего, а placeholder у таких полей не работает */}
-      {!v && <span className="format" aria-hidden="true">{t.card.timeFormat}</span>}
-      <input type="time" aria-label={label} value={v} onChange={(e) => setV(e.target.value)} onBlur={flush} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+    <span className="time">
+      <ClockInput label={label} value={v} onChange={setV} onBlur={flush} />
       {value && <button type="button" className="x" aria-label={t.card.removeTime(value)} onClick={() => onDone("")}>×</button>}
     </span>
   );

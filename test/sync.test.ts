@@ -91,7 +91,7 @@ const LINK = {
     return links.get(n)!.link;
   },
 };
-const env = { VAPID_KEY: "{}", BELL, SPACE, LINK, ASSETS: {}, VISITS: {} } as never;
+const env = { VAPID_KEY: "{}", BELL, SPACE, LINK, ASSETS: {} } as never;
 
 const warn = vi.spyOn(console, "error").mockImplementation(() => {});
 afterAll(() => warn.mockRestore());
@@ -152,10 +152,7 @@ describe("два устройства", () => {
     await a.go();
     expect(b.titles()).toEqual(["Молоко", "Секретный хлеб"]);
     expect(a.titles()).toEqual(b.titles());
-    // Статистика — отдельно: в ней только слово из списка, без кода и номера
-    const stats = traffic.filter((x) => x.startsWith("/api/used"));
-    for (const x of stats) expect(x).toMatch(/^\/api\/used \{"Content-Type":"application\/json"\} \{"f":"[a-z]+","week":true,"month":true\}$/);
-    const all = traffic.filter((x) => !stats.includes(x)).join("\n") + JSON.stringify([...spaces.values()].map((x) => [[...x.kv], x.db.prepare("SELECT * FROM records").all()]));
+    const all = traffic.join("\n") + JSON.stringify([...spaces.values()].map((x) => [[...x.kv], x.db.prepare("SELECT * FROM records").all()]));
     expect(all).not.toMatch(/Секретный|Молоко|backlog/);
     expect(all).not.toContain(a.store.accessCode());
     expect(all).not.toContain(a.store.accessCode().replaceAll("-", ""));
@@ -249,6 +246,86 @@ describe("два устройства", () => {
     const c = await device();
     await c.sync.joinSync(a.store.accessCode());
     expect(c.titles()).toEqual(["Сыр", "Хлеб"]);
+  });
+
+  it("пароль сменили на другом устройстве: здесь об этом видно, пока не подключат заново или не откажутся", async () => {
+    const [a, b] = await pair();
+    const lost = (x: typeof a) => !!x.s().sync?.lost;
+    expect([lost(a), lost(b)]).toEqual([false, false]);
+    await a.sync.changeCode("длинный пароль");
+    await b.go();
+    expect([lost(a), lost(b)]).toEqual([false, true]);
+    // Не прошло после перезагрузки
+    await b.reopen();
+    b.store.setSync(null);
+    await b.go();
+    expect(lost(b)).toBe(true);
+    await b.sync.joinSync(a.store.accessCode(), "длинный пароль");
+    expect([lost(b), b.s().sync?.on]).toEqual([false, true]);
+    // Отказались: строки нет, объяснение осталось
+    await a.sync.changeCode("");
+    await b.go();
+    expect(lost(b)).toBe(true);
+    await b.sync.stayAlone();
+    await b.go();
+    expect(b.s().sync).toMatchObject({ on: false, lost: false });
+    expect(b.s().sync!.error).toContain("остановлена");
+    // Подключили и снова отключили — снова сообщаем
+    await b.sync.joinSync(a.store.accessCode());
+    await a.sync.changeCode("");
+    await b.go();
+    expect(lost(b)).toBe(true);
+    // Сам отключил это устройство — сообщать нечего
+    await a.sync.leaveSync();
+    expect(lost(a)).toBe(false);
+  });
+
+  it("подсказка для пароля: видна по одному коду, дел по нему не открыть; меняется, удаляется, сервер её не видит", async () => {
+    const [a, b] = await pair();
+    const live = () => [...spaces.values()].filter((x) => x.kv.has("made")).length;
+    await a.sync.changeCode("длинный пароль", undefined, "кошка и год");
+    const code = a.store.accessCode();
+    expect([a.store.passwordHint(), live()]).toEqual(["кошка и год", 2]);
+    const c = await device();
+    expect(await c.sync.hintFor(code)).toBe("кошка и год");
+    await expect(c.sync.joinSync(code)).rejects.toThrow("ничего нет");
+    await expect(c.sync.hintFor("не код")).rejects.toThrow("ошибка");
+    expect(JSON.stringify(traffic)).not.toContain("кошка");
+    // Другое устройство получает её и меняет
+    await b.sync.joinSync(code, "длинный пароль");
+    expect(b.store.passwordHint()).toBe("кошка и год");
+    await b.store.setPasswordHint("собака");
+    await b.go(); await a.go();
+    expect([a.store.passwordHint(), await c.sync.hintFor(code), a.store.accessCode()]).toEqual(["собака", "собака", code]);
+    // Без связи — уйдёт позже
+    online = false;
+    await a.store.setPasswordHint("рыба");
+    await a.go();
+    online = true;
+    await a.go();
+    expect(await c.sync.hintFor(code)).toBe("рыба");
+    // В резервную копию не попадает
+    expect(await a.store.makeBackup()).not.toContain("рыба");
+    // Убрали
+    await a.store.setPasswordHint("");
+    await a.go(); await b.go();
+    expect([await c.sync.hintFor(code), b.store.passwordHint(), live()]).toEqual(["", "", 1]);
+  });
+
+  it("подсказка уходит вместе с паролем: сменили код, убрали пароль, удалили копию", async () => {
+    const a = await device();
+    const live = () => [...spaces.values()].filter((x) => x.kv.has("made")).length;
+    await a.sync.enableSync();
+    await a.sync.changeCode("длинный пароль", undefined, "кошка");
+    const first = a.store.accessCode();
+    await a.sync.changeCode("другой пароль", undefined, "");
+    expect([a.store.passwordHint(), await a.sync.hintFor(first), live()]).toEqual(["", "", 1]);
+    await a.sync.changeCode("третий пароль", undefined, "рыба");
+    await a.sync.changeCode("");
+    expect([a.store.passwordHint(), live()]).toEqual(["", 1]);
+    await a.sync.changeCode("третий пароль", undefined, "рыба");
+    await a.sync.removeCopy();
+    expect(live()).toBe(0);
   });
 
   it("заблокировано: обмена нет и синхронизация не слетает, неотправленное уходит после разблокировки", async () => {

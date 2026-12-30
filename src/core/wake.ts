@@ -66,10 +66,15 @@ function snoozed(p: Plan): Alert[] {
   return out;
 }
 
+/** Время, которое дали на дело, вышло. Один раз: повторять незачем */
+const overtime = (p: Plan): Alert[] => p.tasks.flatMap((task) => (!task.est || isEvent(task) ? [] : Object.entries(task.started ?? {})
+  .filter(([slot]) => !p.marks.get(task.id)?.has(slot))
+  .map(([slot, at]) => ({ at: at + task.est! * 60_000, tag: `over ${snoozeKey(task.id, slot)}`, title: task.title, body: t.alert.over, open: { task: task.id, slot } }))));
+
 /** Моменты, когда будить, строго после now */
 export function wakeTimes(p: Plan, now: number): number[] {
   const today = localDay(now, p.tz);
-  const all = snoozed(p).map((a) => a.at);
+  const all = [...snoozed(p), ...overtime(p)].map((a) => a.at);
   // Со вчера: повторы позднего дела переходят за полночь
   for (let d = today - 1; d <= today + AHEAD_DAYS; d++) all.push(...alertsOfDay(p, d, d <= today + NAG_DAYS).map((a) => a.at));
   return [...new Set(all.filter((x) => x > now))].sort((a, b) => a - b).slice(0, MAX_TIMES);
@@ -78,7 +83,7 @@ export function wakeTimes(p: Plan, now: number): number[] {
 /** Что показать по сигналу: всё, чьё время наступило после прошлого показа */
 export function due(p: Plan, last: number, now: number): Alert[] {
   const days = [...new Set([localDay(last, p.tz) - 1, localDay(last, p.tz), localDay(now, p.tz) - 1, localDay(now, p.tz)])];
-  const all = [...days.flatMap((d) => alertsOfDay(p, d)), ...snoozed(p)].filter((a) => a.at > last);
+  const all = [...days.flatMap((d) => alertsOfDay(p, d)), ...snoozed(p), ...overtime(p)].filter((a) => a.at > last);
   const ready = all.filter((a) => a.at <= now + 5_000);
   // Часы телефона могут немного отставать от сервера
   const found = (ready.length ? ready : all.filter((a) => a.at <= now + 90_000)).sort((a, b) => a.at - b.at);

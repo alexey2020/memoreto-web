@@ -24,7 +24,7 @@ it("во сколько закончатся дела", () => {
   // За полночь; больше суток — не показываем
   expect(at("22:40", [120])).toBe(40);
   expect(at("12:00", ...Array<[number]>(6).fill([240]))).toBeUndefined();
-  expect(estimateTotal([120, 90], "19:40")).toBe("3 ч 30 м → 19:40");
-  expect(estimateTotal([120, 90, null], "19:40")).toBe("3 ч 30 м → 19:40 + ?");
+  expect(estimateTotal([120, 90], "19:40")).toBe("3 ч 30 м · до 19:40");
+  expect(estimateTotal([120, 90, null], "19:40")).toBe("3 ч 30 м · до 19:40 + ?");
   expect(estimateTotal([null], "19:40")).toBe("");
 });

@@ -51,6 +51,18 @@ it("секрет стёрт из хранилища; перезагрузка н
   expect(await c.store.getLocal("lock")).toBeUndefined();
 });
 
+it("подсказка видна на экране блокировки, а после разблокировки открыто не лежит", async () => {
+  const a = await tab();
+  await protect(a);
+  await a.store.setPasswordHint("кошка");
+  expect(await a.store.getLocal("hint")).toBeUndefined();
+  await a.store.lock();
+  const b = await tab();
+  expect([b.status(), await b.store.lockedHint()]).toEqual(["locked", "кошка"]);
+  await b.store.unlock(PW);
+  expect(await (await tab()).store.lockedHint()).toBe("");
+});
+
 it("без пароля не блокируется", async () => {
   const a = await tab();
   await a.store.lock();

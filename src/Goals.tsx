@@ -11,6 +11,7 @@ import { dateText, weekRange } from "./core/words";
 import type { Snapshot } from "./core/store";
 import type { Goal, WithId } from "./core/types";
 import { useAway } from "./away";
+import { useEscape } from "./escape";
 import { useDrag, type Grip } from "./drag";
 import { useGrow } from "./grow";
 import { useRemove } from "./remove";
@@ -104,6 +105,7 @@ function Row({ goal, s, now, open, grip, onOpen }: { goal: WithId<Goal>; s: Snap
   const p = progress(goal.id, s.tasks, s.marks, now.day, TZ);
   const row = useRef<HTMLLIElement>(null);
   useAway(open ? onOpen : null);
+  useEscape(open ? onOpen : null);
   // Сменили состояние — раскрытая цель переехала в другой раздел: не теряем её из виду
   useEffect(() => { if (open) row.current!.scrollIntoView({ block: "nearest" }); }, [open]);
   const next = p.next.find((x) => x.day !== null);

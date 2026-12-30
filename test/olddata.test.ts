@@ -47,10 +47,10 @@ it.each(olds)("данные версии «%s» открываются цели�
   await now.store.start();
   expect(now.store.before(ids)).toEqual(edited);
 
-  // Резервная копия прежней версии восстанавливается вся, кроме кольца
+  // Резервная копия прежней версии восстанавливается вся, кроме кольца и подсказки для пароля
   const read = now.store.readBackup(backup);
   expect([read.later, read.broken]).toEqual([[], []]);
   await now.store.restoreBackup(read);
-  const kept = everything.filter(([, d]) => d.k !== "ring");
+  const kept = everything.filter(([, d]) => d.k !== "ring").map(([id, d]): [string, Data] => [id, d.k === "set" ? { ...d, hint: undefined } : d]);
   expect(now.store.before(kept.map(([id]) => id))).toEqual(kept);
 });

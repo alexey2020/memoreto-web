@@ -3,7 +3,6 @@ import { CodeInput } from "./CodeInput";
 import { applyImport, fetchFromBot, ImportError, planImport, type Plan } from "./core/botimport";
 import { t } from "./core/lang";
 import { dateText, tasksCats } from "./core/words";
-import { used } from "./core/usage";
 import { flushed, getSnapshot, type Snapshot } from "./core/store";
 
 const LEN = 12;
@@ -36,7 +35,6 @@ export function BotImport({ s }: { s: Snapshot }) {
   const apply = () => run(async () => {
     await applyImport(plan!);
     await flushed();
-    used("import");
     // Не записалось — об этом уже сказано вверху страницы
     if (!getSnapshot().error) setMsg(`Скопировано: ${counts(plan!)}. В боте они тоже остались.`);
     setPlan(null);

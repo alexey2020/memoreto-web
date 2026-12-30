@@ -35,6 +35,17 @@ export const endOf = (t: Pick<Task, "event" | "rule" | "end">) => (t.end && isEv
 /** «10:00» или «10:00–19:00» */
 export const span = (t: Pick<Task, "event" | "rule" | "end">, min: number) => { const end = endOf(t); return end ? `${fmtMinutes(min)}–${end}` : fmtMinutes(min); };
 
+/**
+ * Дело в работе: когда начали и до скольких хватит оценки. Без оценки — просто в работе.
+ * На следующий день снова не начато, если только его время ещё идёт. «Жду» делают другие — начинать нечего.
+ */
+export function working(t: Pick<Task, "started" | "event" | "rule" | "est">, slot: string, now: number, tz: string): { at: number; until?: number } | undefined {
+  const at = t.started?.[slot];
+  if (!at || isEvent(t) || t.est === 0) return undefined;
+  const until = t.est ? at + t.est * 60_000 : undefined;
+  return localDay(at, tz) === localDay(now, tz) || (until ?? 0) > now ? { at, until } : undefined;
+}
+
 /** Во сколько перенесённый раз: в своё время, а если его у дела сменили — в новое */
 export function movedMin(task: Task, slot: string): number | null {
   const all = slotsOf(task);
